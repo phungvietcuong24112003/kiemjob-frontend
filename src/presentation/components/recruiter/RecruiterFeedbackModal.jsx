@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { feedbackApi } from '../../../infrastructure/api';
-import { X, Star, Check } from 'lucide-react';
+
+const CATEGORIES = [
+  'Giao diện tuyển dụng',
+  'Đăng tin & Quản lý tin',
+  'Quản lý ứng viên (ATS)',
+  'Dịch vụ & Thanh toán',
+  'Góp ý tính năng mới',
+  'Khác',
+];
 
 /**
- * RecruiterFeedbackModal - Góp ý cho nền tảng KiemJob
- * Thiết kế cổ điển, phẳng, nghiêm túc (border 1px, bo 2px, Source Serif 4, Navy accent)
+ * RecruiterFeedbackModal - Modal góp ý cho nền tảng KiemJob (cổng Nhà tuyển dụng)
+ * Đồng bộ hoàn toàn với hệ thống thiết kế Recruiter (Plus Jakarta Sans, #005c55, bo góc 2xl/3xl, Material Symbols)
  */
 export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser }) {
-  const [subject, setSubject] = useState('Giao diện & Trải nghiệm');
+  const [subject, setSubject] = useState(CATEGORIES[0]);
   const [rating, setRating] = useState(5);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
@@ -15,15 +23,6 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
-
-  const categories = [
-    'Giao diện tuyển dụng',
-    'Đăng tin & Quản lý tin',
-    'Quản lý ứng viên (ATS)',
-    'Dịch vụ & Thanh toán',
-    'Góp ý tính năng mới',
-    'Khác',
-  ];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -34,7 +33,7 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
 
     try {
       await feedbackApi.sendFeedback({
-        subject: subject,
+        subject,
         category: subject,
         rating: Number(rating),
         content: content.trim(),
@@ -48,7 +47,10 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
         onClose();
       }, 2000);
     } catch (err) {
-      const errMsg = err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi gửi góp ý. Vui lòng thử lại sau.';
+      const errMsg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Có lỗi xảy ra khi gửi góp ý. Vui lòng thử lại sau.';
       setError(errMsg);
     } finally {
       setLoading(false);
@@ -56,54 +58,72 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
-      <div className="w-full max-w-md bg-white rounded-[2px] border border-[#cfcac0] overflow-hidden flex flex-col text-[#1c1c1c]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-150 font-['Plus_Jakarta_Sans',sans-serif]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col text-slate-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="px-5 py-3.5 bg-white border-b border-[#cfcac0] flex items-center justify-between">
-          <h3 className="font-serif text-base font-bold text-[#1c1c1c]">Góp ý nền tảng KiemJob</h3>
+        <div className="p-5 bg-gradient-to-r from-[#005c55] to-[#007952] text-white flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[24px]">rate_review</span>
+            <div>
+              <h3 className="font-bold text-base sm:text-lg leading-tight">
+                Góp ý nền tảng KiemJob
+              </h3>
+              <p className="text-[11px] text-white/80">
+                Cổng Nhà tuyển dụng
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-[#5a5a5a] hover:text-[#1c1c1c] p-1 cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+            aria-label="Đóng"
           >
-            <X className="w-4 h-4" />
+            <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
         {/* Body */}
         {success ? (
-          <div className="p-8 text-center flex flex-col items-center gap-2">
-            <div className="w-10 h-10 rounded-full border border-[#2e6b3a] text-[#2e6b3a] flex items-center justify-center">
-              <Check className="w-5 h-5" />
+          <div className="p-8 text-center flex flex-col items-center gap-3">
+            <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <span className="material-symbols-outlined text-[32px]">check_circle</span>
             </div>
-            <h4 className="font-serif text-base font-bold text-[#1c1c1c]">Cảm ơn Quý doanh nghiệp</h4>
-            <p className="text-xs text-[#5a5a5a] max-w-xs leading-relaxed">
-              Ý kiến đóng góp đã được ghi nhận để cải tiến chất lượng dịch vụ tuyển dụng.
+            <h4 className="font-bold text-lg text-[#131b2e]">Cảm ơn Quý doanh nghiệp!</h4>
+            <p className="text-sm text-slate-500 max-w-xs leading-relaxed">
+              Ý kiến đóng góp đã được ghi nhận để đội ngũ KiemJob không ngừng hoàn thiện trải nghiệm tuyển dụng.
             </p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             {error && (
-              <div className="p-2.5 rounded-[2px] bg-[#f6f5f1] border border-[#cfcac0] border-l-[3px] border-l-[#9b1c1c] text-xs text-[#1c1c1c]">
-                {error}
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
+                <span>{error}</span>
               </div>
             )}
 
             {/* Chủ đề */}
             <div>
-              <label className="block text-xs font-semibold text-[#1c1c1c] mb-1.5">
+              <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">
                 Chủ đề góp ý
               </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {categories.map((cat) => (
+              <div className="grid grid-cols-2 gap-2">
+                {CATEGORIES.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setSubject(cat)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-[2px] border text-left transition-colors cursor-pointer ${
+                    className={`px-3 py-2 text-xs font-semibold rounded-xl border text-left transition-all cursor-pointer ${
                       subject === cat
-                        ? 'bg-[#1f3a5f] text-white border-[#1f3a5f]'
-                        : 'border-[#cfcac0] text-[#1c1c1c] hover:bg-[#ecebe5]'
+                        ? 'bg-[#005c55]/10 border-[#005c55] text-[#005c55] shadow-xs'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
                     {cat}
@@ -114,36 +134,43 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
 
             {/* Đánh giá sao */}
             <div>
-              <label className="block text-xs font-semibold text-[#1c1c1c] mb-1">
+              <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">
                 Mức độ hài lòng
               </label>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setRating(s)}
-                    className="p-1 focus:outline-none cursor-pointer"
+                    className="p-1 hover:scale-110 transition-transform focus:outline-none cursor-pointer"
                   >
-                    <Star
-                      className={`w-5 h-5 ${
-                        s <= rating
-                          ? 'fill-[#8a5a00] text-[#8a5a00]'
-                          : 'fill-transparent text-[#cfcac0]'
+                    <span
+                      className={`material-symbols-outlined text-[28px] ${
+                        s <= rating ? 'text-amber-400' : 'text-slate-300'
                       }`}
-                    />
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                    >
+                      star
+                    </span>
                   </button>
                 ))}
-                <span className="text-xs text-[#5a5a5a] ml-2 font-medium">
-                  {rating === 5 ? 'Rất hài lòng' : rating >= 4 ? 'Hài lòng' : rating === 3 ? 'Bình thường' : 'Cần cải thiện'}
+                <span className="text-xs text-slate-500 ml-2 font-medium">
+                  {rating === 5
+                    ? 'Rất hài lòng'
+                    : rating >= 4
+                    ? 'Hài lòng'
+                    : rating === 3
+                    ? 'Bình thường'
+                    : 'Cần cải thiện'}
                 </span>
               </div>
             </div>
 
             {/* Nội dung */}
             <div>
-              <label className="block text-xs font-semibold text-[#1c1c1c] mb-1">
-                Nội dung chi tiết <span className="text-[#9b1c1c]">*</span>
+              <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">
+                Nội dung chi tiết <span className="text-red-500">*</span>
               </label>
               <textarea
                 required
@@ -151,25 +178,28 @@ export default function RecruiterFeedbackModal({ isOpen, onClose, currentUser })
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Chia sẻ ý kiến đóng góp hoặc tính năng mong muốn cải tiến..."
-                className="w-full p-2.5 rounded-[2px] border border-[#cfcac0] text-xs text-[#1c1c1c] focus:outline-none focus:border-[#1f3a5f] resize-none"
+                className="w-full p-3 rounded-2xl border border-slate-200 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005c55]/30 focus:border-[#005c55] resize-none"
               />
             </div>
 
             {/* Footer Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#cfcac0]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={onClose}
-                className="h-8 px-3.5 text-xs font-medium text-[#1c1c1c] border border-[#cfcac0] hover:bg-[#ecebe5] rounded-[2px] transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
               >
                 Hủy bỏ
               </button>
               <button
                 type="submit"
                 disabled={loading}
-                className="h-8 px-4 text-xs font-semibold text-white bg-[#1f3a5f] hover:bg-[#162b47] rounded-[2px] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-5 py-2 text-xs font-bold text-white bg-[#005c55] hover:bg-[#007952] rounded-xl shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
-                {loading ? 'Đang gửi...' : 'Gửi góp ý'}
+                <span className="material-symbols-outlined text-[16px]">
+                  {loading ? 'sync' : 'send'}
+                </span>
+                <span>{loading ? 'Đang gửi...' : 'Gửi góp ý'}</span>
               </button>
             </div>
           </form>

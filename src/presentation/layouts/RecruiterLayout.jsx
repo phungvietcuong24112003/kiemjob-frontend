@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, Navigate, useNavigate } from 'react-router-dom';
-import { logout } from '../../infrastructure/api';
+import { logout, getRecruiterProfile } from '../../infrastructure/api';
 import { hasAuthCookie } from '../../infrastructure/utils/cookieUtils';
 import { RecruiterChatProvider } from '../../application/context/RecruiterChatContext';
+import { CallProvider } from '../../application/context/CallContext';
 import { NotificationProvider, useNotification } from '../../application/context/NotificationContext';
 import RecruiterChatDropdown from '../components/recruiter/RecruiterChatDropdown';
 import NotificationDropdown from '../components/notification/NotificationDropdown';
 import NotificationToast from '../components/notification/NotificationToast';
+import ChatToast from '../components/notification/ChatToast';
 import RecruiterFloatingChat from '../components/recruiter/RecruiterFloatingChat';
 import RecruiterFeedbackModal from '../components/recruiter/RecruiterFeedbackModal';
 import { USER } from '../../config/storageKeys';
@@ -82,6 +84,43 @@ export default function RecruiterLayout() {
     return () => window.removeEventListener('authChange', handleAuth);
   }, []);
 
+  // Đồng bộ trạng thái duyệt công ty mới nhất từ server khi vào cổng Recruiter
+  const [checkingApproval, setCheckingApproval] = useState(false);
+  const refreshCompanyApprovalStatus = async () => {
+    if (!hasAuthCookie() || !currentUser || currentUser.role !== ROLES.RECRUITER) return;
+    setCheckingApproval(true);
+    try {
+      const profile = await getRecruiterProfile();
+      if (profile && profile.status) {
+        const stored = localStorage.getItem(USER);
+        const parsed = stored ? JSON.parse(stored) : currentUser;
+        const updated = {
+          ...parsed,
+          status: profile.status,
+          companyId: profile.companyId ?? parsed.companyId,
+          company_name: profile.companyName ?? parsed.company_name,
+          company: {
+            ...(parsed.company || {}),
+            id: profile.companyId ?? parsed.company?.id,
+            name: profile.companyName ?? parsed.company?.name,
+            status: profile.status,
+            logoUrl: profile.logoUrl ?? parsed.company?.logoUrl,
+          },
+        };
+        localStorage.setItem(USER, JSON.stringify(updated));
+        setCurrentUser(updated);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCheckingApproval(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshCompanyApprovalStatus();
+  }, []);
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -109,10 +148,19 @@ export default function RecruiterLayout() {
   }
 
   const isPending = Boolean(
-    currentUser.status === 'pending' ||
-    currentUser.company?.status === 'pending' ||
-    !currentUser.status
+    currentUser.role === ROLES.RECRUITER && (
+      currentUser.status === 'pending' ||
+      currentUser.company?.status === 'pending' ||
+      !currentUser.status
+    )
   );
+
+  const isAllowedWhilePending =
+    location.pathname === '/recruiter' ||
+    location.pathname === '/recruiter/' ||
+    location.pathname.startsWith('/recruiter/company');
+
+  const isBlockedByPending = isPending && !isAllowedWhilePending;
 
   const companyDisplayName =
     currentUser.company_name ||
@@ -133,16 +181,17 @@ export default function RecruiterLayout() {
   const recruiterNav = [
     { label: 'Tổng Quan', to: '/recruiter', icon: 'grid_view' },
     { label: 'Thông Tin Công Ty', to: '/recruiter/company', icon: 'domain', matchPrefix: '/recruiter/company' },
-    { label: 'Quản Lý Tin Tuyển Dụng', to: '/recruiter/jobs', icon: 'work_outline', matchPrefix: '/recruiter/jobs' },
-    { label: 'Quản Lý Ứng Viên (ATS)', to: '/recruiter/candidates', icon: 'view_kanban' },
-    { label: 'Tìm Kiếm Ứng Viên (AI)', to: '/recruiter/cv-search', icon: 'person_search', matchPrefix: '/recruiter/cv-search' },
-    { label: 'Đơn Hàng & Giao Dịch', to: '/recruiter/orders', icon: 'receipt_long', matchPrefix: '/recruiter/orders' },
+    { label: 'Quản Lý Tin Tuyển Dụng', to: '/recruiter/jobs', icon: 'work_outline', matchPrefix: '/recruiter/jobs', requiresApproved: true },
+    { label: 'Quản Lý Ứng Viên (ATS)', to: '/recruiter/candidates', icon: 'view_kanban', requiresApproved: true },
+    { label: 'Tìm Kiếm Ứng Viên (AI)', to: '/recruiter/cv-search', icon: 'person_search', matchPrefix: '/recruiter/cv-search', requiresApproved: true },
+    { label: 'Đơn Hàng & Giao Dịch', to: '/recruiter/orders', icon: 'receipt_long', matchPrefix: '/recruiter/orders', requiresApproved: true },
   ];
 
   return (
     <NotificationProvider>
       <RecruiterChatProvider>
-        <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+        <CallProvider>
+          <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
           {/* Top Header for Recruiter */}
           <header className="fixed top-0 left-0 right-0 h-15 z-50 bg-white border-b border-slate-200 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <div className="h-15 w-full px-4 sm:px-6 flex items-center justify-between">
@@ -183,15 +232,6 @@ export default function RecruiterLayout() {
                 <span className="material-symbols-outlined text-[16px] text-[#005c55]">rate_review</span>
                 <span>Góp ý</span>
               </button>
-
-              {/* Quick Post Button */}
-              <Link
-                to="/recruiter/post-job"
-                className="px-3 py-1.5 bg-[#005c55] hover:bg-[#007952] text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px]">add</span>
-                <span>Đăng tin</span>
-              </Link>
 
               {/* Switch back to candidate portal */}
               <Link
@@ -285,6 +325,14 @@ export default function RecruiterLayout() {
                         <span className="material-symbols-outlined text-[19px]">{item.icon}</span>
                         <span>{item.label}</span>
                       </div>
+                      {isPending && item.requiresApproved && (
+                        <span
+                          className={`material-symbols-outlined text-[15px] ${isActive ? 'text-white/80' : 'text-amber-600'}`}
+                          title="Cần duyệt doanh nghiệp để sử dụng"
+                        >
+                          lock
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -345,7 +393,45 @@ export default function RecruiterLayout() {
                 </div>
               </div>
             )}
-            <Outlet />
+            {isBlockedByPending ? (
+              <div className="max-w-xl mx-auto mt-8 bg-white rounded-2xl border border-amber-200 shadow-sm p-8 text-center space-y-4">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[36px]">verified_user</span>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase bg-amber-100 text-amber-900">
+                    Doanh nghiệp chưa được duyệt
+                  </span>
+                  <h2 className="text-xl font-extrabold text-slate-900">
+                    Chức năng này tạm khóa khi hồ sơ công ty đang chờ duyệt
+                  </h2>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Hồ sơ công ty <strong>{companyDisplayName}</strong> hiện đang ở trạng thái <strong>Chờ duyệt (Pending)</strong>. Sau khi Quản trị viên KiemJob phê duyệt doanh nghiệp, bạn mới có thể đăng tin tuyển dụng, quản lý tin, tìm kiếm và quản lý ứng viên hoặc thực hiện giao dịch.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  <Link
+                    to="/recruiter/company"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs sm:text-sm font-bold shadow-sm transition-all inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">domain</span>
+                    <span>Xem &amp; Bổ sung hồ sơ công ty</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={refreshCompanyApprovalStatus}
+                    disabled={checkingApproval}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <span className={`material-symbols-outlined text-[18px] ${checkingApproval ? 'animate-spin' : ''}`}>refresh</span>
+                    <span>{checkingApproval ? 'Đang kiểm tra...' : 'Kiểm tra lại trạng thái duyệt'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </main>
         </div>
 
@@ -361,8 +447,12 @@ export default function RecruiterLayout() {
 
         {/* Realtime Notification Toast */}
         <NotificationToast userRole="recruiter" />
+
+        {/* Realtime Chat Toast */}
+        <ChatToast userRole="recruiter" />
       </div>
-    </RecruiterChatProvider>
-  </NotificationProvider>
+    </CallProvider>
+  </RecruiterChatProvider>
+</NotificationProvider>
   );
 }

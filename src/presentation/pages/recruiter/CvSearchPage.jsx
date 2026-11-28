@@ -1,16 +1,46 @@
-import React, { useState } from 'react';
-import { searchCvs } from '../../../infrastructure/api/cvSearchApi';
+import React, { useState, useEffect, useRef } from 'react';
+import { searchCvs, suggestSkills } from '../../../infrastructure/api/cvSearchApi';
+import { useRecruiterChat } from '../../../application/context/RecruiterChatContext';
 import CvDetailModal from '../../components/recruiter/CvDetailModal';
 
-const EXAMPLE_QUERIES = [
-  'Kế toán tổng hợp 3 năm kinh nghiệm ở Hà Nội, biết MISA',
-  'Lập trình viên Java Spring Boot tại TP.HCM',
-  'Nhân viên kinh doanh B2B có tiếng Anh, kinh nghiệm 2 năm',
-  'Chuyên viên Marketing số biết chạy Google Ads, SEO',
+const INDUSTRIES = [
+  'Tất cả ngành nghề',
+  'Công nghệ thông tin',
+  'Kế toán / Kiểm toán',
+  'Kinh doanh / Bán hàng',
+  'Marketing / Truyền thông',
+];
+
+const EDUCATION_LEVELS = [
+  { value: '', label: 'Tất cả trình độ' },
+  { value: 'dai_hoc', label: 'Đại học trở lên' },
+  { value: 'cao_dang', label: 'Cao đẳng trở lên' },
+  { value: 'thac_si', label: 'Thạc sĩ' },
+  { value: 'tien_si', label: 'Tiến sĩ' },
+];
+
+const EXPERIENCE_OPTIONS = [
+  { value: '', label: 'Tất cả kinh nghiệm' },
+  { value: '0.5', label: 'Từ 6 tháng trở lên' },
+  { value: '1.0', label: 'Từ 1 năm trở lên' },
+  { value: '2.0', label: 'Từ 2 năm trở lên' },
+  { value: '3.0', label: 'Từ 3 năm trở lên' },
+  { value: '5.0', label: 'Từ 5 năm trở lên' },
 ];
 
 export default function CvSearchPage() {
-  const [query, setQuery] = useState('');
+  // Bộ lọc có cấu trúc
+  const [jobTitle, setJobTitle] = useState('');
+  const [selectedSkills, setSelectedSkills] = useState([]);
+  const [skillInput, setSkillInput] = useState('');
+  const [skillSuggestions, setSkillSuggestions] = useState([]);
+  const [showSkillDropdown, setShowSkillDropdown] = useState(false);
+  const [minYears, setMinYears] = useState('');
+  const [educationLevel, setEducationLevel] = useState('');
+  const [location, setLocation] = useState('');
+  const [industry, setIndustry] = useState('');
+
+  const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -20,16 +50,66 @@ export default function CvSearchPage() {
   // Modal xem chi tiết CV
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [contactingCandidateId, setContactingCandidateId] = useState(null);
+  const [isRandomMode, setIsRandomMode] = useState(true);
 
-  const handleSearch = async (e) => {
-    if (e) e.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
+  const { openChatWithCandidate } = useRecruiterChat() || {};
+  const dropdownRef = useRef(null);
 
+  // Gọi gợi ý kỹ năng khi gõ vào ô skill input
+  useEffect(() => {
+    if (!skillInput.trim()) {
+      setSkillSuggestions([]);
+      setShowSkillDropdown(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await suggestSkills(skillInput.trim(), 8);
+        const list = Array.isArray(res) ? res : res?.data || [];
+        setSkillSuggestions(list);
+        setShowSkillDropdown(list.length > 0);
+      } catch (err) {
+        console.error('Lỗi lấy gợi ý kỹ năng:', err);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [skillInput]);
+
+  // Click ra ngoài để ẩn dropdown gợi ý kỹ năng
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setShowSkillDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleAddSkill = (skill) => {
+    const norm = skill.trim().toLowerCase();
+    if (norm && !selectedSkills.includes(norm)) {
+      setSelectedSkills((prev) => [...prev, norm]);
+    }
+    setSkillInput('');
+    setShowSkillDropdown(false);
+  };
+
+  const handleRemoveSkill = (skill) => {
+    setSelectedSkills((prev) => prev.filter((s) => s !== skill));
+  };
+
+  const fetchCvs = async (payload, randomMode = false) => {
     setLoading(true);
     setError(null);
+    setPage(payload.page || 0);
+    setIsRandomMode(randomMode);
+
     try {
-      const res = await searchCvs(trimmed, size);
+      const res = await searchCvs(payload);
       const data = res?.data ?? res;
       setSearchResponse(data);
       setHasSearched(true);
@@ -38,15 +118,66 @@ export default function CvSearchPage() {
       const msg =
         err?.response?.data?.message ||
         err?.message ||
-        'Không thể kết nối đến hệ thống tìm kiếm AI. Vui lòng thử lại sau.';
+        'Không thể kết nối đến hệ thống tìm kiếm CV. Vui lòng thử lại sau.';
       setError(msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectExample = (example) => {
-    setQuery(example);
+  // Tự động tải 10 CV ngẫu nhiên khi mở trang
+  useEffect(() => {
+    fetchCvs({ query: null, page: 0, size: 10 }, true);
+  }, []);
+
+  const handleSearch = async (e, targetPage = 0) => {
+    if (e) e.preventDefault();
+
+    const hasFilter =
+      jobTitle.trim() ||
+      selectedSkills.length > 0 ||
+      minYears ||
+      educationLevel ||
+      location.trim() ||
+      (industry && industry !== 'Tất cả ngành nghề');
+
+    const payload = {
+      query: null,
+      jobTitle: jobTitle.trim() || null,
+      skills: selectedSkills.length > 0 ? selectedSkills : null,
+      minYears: minYears ? parseFloat(minYears) : null,
+      educationLevel: educationLevel || null,
+      location: location.trim() || null,
+      industry: industry && industry !== 'Tất cả ngành nghề' ? industry : null,
+      page: targetPage,
+      size,
+    };
+
+    await fetchCvs(payload, !hasFilter);
+  };
+
+  const handleResetFilters = () => {
+    setJobTitle('');
+    setSelectedSkills([]);
+    setSkillInput('');
+    setMinYears('');
+    setEducationLevel('');
+    setLocation('');
+    setIndustry('');
+    setPage(0);
+    fetchCvs({ query: null, page: 0, size: 10 }, true);
+  };
+
+  const handleContact = async (item) => {
+    if (!item?.candidateId || !openChatWithCandidate) return;
+    setContactingCandidateId(item.candidateId);
+    try {
+      await openChatWithCandidate({ candidateId: item.candidateId });
+    } catch (err) {
+      console.error('Lỗi mở chat với ứng viên:', err);
+    } finally {
+      setContactingCandidateId(null);
+    }
   };
 
   const handleOpenDetail = (result) => {
@@ -85,6 +216,8 @@ export default function CvSearchPage() {
 
   const parsedFilters = searchResponse?.parsedFilters;
   const results = searchResponse?.results || [];
+  const totalFound = searchResponse?.totalFound || 0;
+  const totalPages = Math.ceil(totalFound / size);
 
   return (
     <div className="space-y-6">
@@ -93,47 +226,169 @@ export default function CvSearchPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-              Tìm kiếm ứng viên bằng AI
+              Tìm kiếm ứng viên thông minh
             </h1>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#e6f7f5] text-[#005c55] border border-[#005c55]/20 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-              AI Smart Search
-            </span>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Nhập yêu cầu bằng ngôn ngữ tự nhiên. AI sẽ tự động phân tích tiêu chí, tra cứu dữ liệu và xếp hạng ứng viên phù hợp nhất.
-          </p>
         </div>
       </div>
 
-      {/* Khung tìm kiếm chính */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 transition-all hover:shadow-md">
-        <form onSubmit={handleSearch} className="space-y-3">
-          <div className="relative">
-            <span className="material-symbols-outlined absolute left-3.5 top-3.5 text-slate-400 text-[22px]">
-              search
-            </span>
-            <textarea
-              rows={2}
-              value={query}
-              onChange={(e) => setQuery(e.target.value.slice(0, 300))}
-              placeholder="VD: Tuyển kế toán tổng hợp 3 năm kinh nghiệm tại Hà Nội, thành thạo MISA, báo cáo thuế..."
-              className="w-full pl-11 pr-24 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#005c55] focus:border-transparent resize-none transition-all"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSearch();
-                }
-              }}
-            />
-            <div className="absolute right-3 bottom-3 flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">
-                {query.length}/300
-              </span>
+      {/* Khung tìm kiếm chính & Bộ lọc */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 transition-all hover:shadow-md space-y-4">
+        <form onSubmit={(e) => handleSearch(e, 0)} className="space-y-4">
+          {/* Bảng bộ lọc có cấu trúc (Filter Panel) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50/50 p-4 rounded-xl border border-slate-100">
+              {/* 1. Chức danh / Vị trí */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Vị trí / Chức danh
+                </label>
+                <input
+                  type="text"
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="VD: Backend Developer, Kế toán..."
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                />
+              </div>
+
+              {/* 2. Kinh nghiệm tối thiểu */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Số năm kinh nghiệm
+                </label>
+                <select
+                  value={minYears}
+                  onChange={(e) => setMinYears(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                >
+                  {EXPERIENCE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 3. Địa điểm */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Địa điểm (Tỉnh/Thành phố)
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="VD: Hà Nội, Hồ Chí Minh..."
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                />
+              </div>
+
+              {/* 4. Trình độ học vấn */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Trình độ học vấn
+                </label>
+                <select
+                  value={educationLevel}
+                  onChange={(e) => setEducationLevel(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                >
+                  {EDUCATION_LEVELS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 5. Ngành nghề */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Ngành nghề
+                </label>
+                <select
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                >
+                  {INDUSTRIES.map((ind) => (
+                    <option key={ind} value={ind}>
+                      {ind}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 6. Kỹ năng chuyên môn (Autocomplete tag input) */}
+              <div className="relative" ref={dropdownRef}>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kỹ năng yêu cầu (gõ để gợi ý)
+                </label>
+                <input
+                  type="text"
+                  value={skillInput}
+                  onChange={(e) => setSkillInput(e.target.value)}
+                  onFocus={() => skillSuggestions.length > 0 && setShowSkillDropdown(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (skillInput.trim()) {
+                        handleAddSkill(skillInput.trim());
+                      }
+                    }
+                  }}
+                  placeholder="Gõ kỹ năng (Java, Spring, Docker...)"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#005c55]"
+                />
+
+                {/* Dropdown gợi ý kỹ năng */}
+                {showSkillDropdown && skillSuggestions.length > 0 && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                    {skillSuggestions.map((s, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleAddSkill(s)}
+                        className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-[#e6f7f5] hover:text-[#005c55] font-medium flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{s}</span>
+                        <span className="material-symbols-outlined text-[14px] text-slate-400">add</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Danh sách các tag kỹ năng đã chọn */}
+              {selectedSkills.length > 0 && (
+                <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-1.5 items-center pt-2">
+                  <span className="text-[11px] font-semibold text-slate-500 mr-1">Đã chọn:</span>
+                  {selectedSkills.map((sk) => (
+                    <span
+                      key={sk}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#e6f7f5] text-[#005c55] border border-[#005c55]/20 text-xs font-medium"
+                    >
+                      <span>{sk}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSkill(sk)}
+                        className="hover:text-red-500 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">close</span>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+          {/* Nút hành động tìm kiếm & đặt lại */}
+          <div className="flex items-center justify-between pt-2">
+            <div className="flex items-center gap-2">
               <button
                 type="submit"
-                disabled={loading || !query.trim()}
-                className="px-4 py-2 bg-[#005c55] hover:bg-[#007952] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                disabled={loading}
+                className="px-5 py-2.5 bg-[#005c55] hover:bg-[#007952] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 {loading ? (
                   <>
@@ -148,24 +403,17 @@ export default function CvSearchPage() {
                 )}
               </button>
             </div>
-          </div>
 
-          {/* Gợi ý mẫu */}
-          <div className="flex items-center gap-2 flex-wrap pt-1">
-            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[14px] text-amber-500">lightbulb</span>
-              Gợi ý:
-            </span>
-            {EXAMPLE_QUERIES.map((ex, idx) => (
+            {(jobTitle || selectedSkills.length > 0 || minYears || educationLevel || location || industry) && (
               <button
-                key={idx}
                 type="button"
-                onClick={() => handleSelectExample(ex)}
-                className="text-[11px] px-2.5 py-1 bg-slate-100 hover:bg-[#e6f7f5] hover:text-[#005c55] text-slate-600 rounded-lg transition-colors cursor-pointer text-left"
+                onClick={handleResetFilters}
+                className="text-xs text-slate-400 hover:text-red-500 flex items-center gap-1 cursor-pointer"
               >
-                {ex}
+                <span className="material-symbols-outlined text-[14px]">refresh</span>
+                <span>Đặt lại bộ lọc</span>
               </button>
-            ))}
+            )}
           </div>
         </form>
       </div>
@@ -188,14 +436,14 @@ export default function CvSearchPage() {
         </div>
       )}
 
-      {/* Hiển thị tiêu chí AI đã phân tích (Parsed Filters) */}
+      {/* Hiển thị tiêu chí đã nhận diện (Parsed Filters) */}
       {parsedFilters && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[#005c55] text-[18px]">psychology</span>
+              <span className="material-symbols-outlined text-[#005c55] text-[18px]">verified</span>
               <span className="text-xs font-bold text-slate-800">
-                AI đã nhận diện tiêu chí từ câu tìm kiếm:
+                Tiêu chí áp dụng tìm kiếm & xếp hạng:
               </span>
             </div>
             {searchResponse?.searchTimeMs !== undefined && (
@@ -218,11 +466,10 @@ export default function CvSearchPage() {
                 Vị trí: {parsedFilters.titles.join(', ')}
               </span>
             )}
-            {(parsedFilters.minYears !== null || parsedFilters.maxYears !== null) && (
+            {parsedFilters.minYears !== null && parsedFilters.minYears !== undefined && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-medium">
                 <span className="material-symbols-outlined text-[14px]">history</span>
-                Kinh nghiệm: {parsedFilters.minYears !== null ? `Từ ${parsedFilters.minYears} năm` : ''}
-                {parsedFilters.maxYears !== null ? ` đến ${parsedFilters.maxYears} năm` : ''}
+                Kinh nghiệm: từ {parsedFilters.minYears} năm
               </span>
             )}
             {parsedFilters.location && (
@@ -254,9 +501,9 @@ export default function CvSearchPage() {
             <span className="material-symbols-outlined text-[28px] animate-spin">sync</span>
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-800">Hệ thống AI đang xử lý yêu cầu...</h3>
+            <h3 className="text-sm font-bold text-slate-800">Đang tìm kiếm & xếp hạng ứng viên phù hợp...</h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Đang phân tích câu hỏi tự nhiên, đối chiếu hồ sơ ứng viên trong cơ sở dữ liệu và xếp hạng mức độ phù hợp. Quá trình này có thể mất vài giây.
+              Hệ thống đang truy vấn cơ sở dữ liệu CV công khai và tính toán điểm phù hợp theo thuật toán Weighted Matching.
             </p>
           </div>
         </div>
@@ -267,9 +514,9 @@ export default function CvSearchPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <span>Kết quả tìm kiếm</span>
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                {results.length} ứng viên phù hợp
+              <span>{isRandomMode ? 'Ứng viên gợi ý ngẫu nhiên' : 'Kết quả tìm kiếm'}</span>
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[#e6f7f5] text-[#005c55] border border-[#005c55]/20">
+                {isRandomMode ? `${results.length} CV ngẫu nhiên` : `${totalFound} ứng viên tìm thấy`}
               </span>
             </h2>
           </div>
@@ -281,7 +528,7 @@ export default function CvSearchPage() {
               </div>
               <h3 className="text-sm font-bold text-slate-800">Không tìm thấy ứng viên phù hợp</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Không có hồ sơ công khai nào khớp với toàn bộ các tiêu chí tìm kiếm. Hãy thử nới lỏng yêu cầu, bớt kỹ năng hoặc mở rộng địa điểm.
+                Không có hồ sơ công khai nào khớp với các tiêu chí tìm kiếm. Hãy thử nới lỏng số năm kinh nghiệm, bỏ bớt kỹ năng hoặc mở rộng địa điểm.
               </p>
             </div>
           ) : (
@@ -313,9 +560,6 @@ export default function CvSearchPage() {
                           <h3 className="text-sm font-bold text-slate-900 truncate">
                             {item.fullName || 'Ứng viên ẩn danh'}
                           </h3>
-                          <p className="text-xs text-[#005c55] font-medium truncate mt-0.5">
-                            {item.headline || 'Chưa cập nhật chức danh'}
-                          </p>
                           <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-1 flex-wrap">
                             {item.province && (
                               <span className="flex items-center gap-0.5">
@@ -323,29 +567,12 @@ export default function CvSearchPage() {
                                 {item.province}
                               </span>
                             )}
-                            {item.yearsExperience !== null && item.yearsExperience !== undefined && (
-                              <span className="flex items-center gap-0.5">
-                                <span className="material-symbols-outlined text-[13px]">work_history</span>
-                                {item.yearsExperience} năm kinh nghiệm
-                              </span>
-                            )}
-                            {item.seniority && item.seniority !== 'unknown' && (
-                              <span className="capitalize px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
-                                {item.seniority}
-                              </span>
-                            )}
                           </div>
                         </div>
                       </div>
 
-                      {/* Điểm số */}
+                      {/* Điểm số: Độ phù hợp (MatchScore) + Điểm CV (QualityScore) */}
                       <div className="flex flex-col items-end shrink-0">
-                        <div
-                          className={`px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${badge.bg}`}
-                        >
-                          <span className="material-symbols-outlined text-[16px]">bolt</span>
-                          <span>{item.matchScore ?? 0}% phù hợp</span>
-                        </div>
                         {item.qualityScore !== null && item.qualityScore !== undefined && (
                           <span className="text-[11px] text-slate-400 mt-1">
                             Điểm CV: {item.qualityScore}/100
@@ -353,20 +580,6 @@ export default function CvSearchPage() {
                         )}
                       </div>
                     </div>
-
-                    {/* Lý do AI xếp hạng */}
-                    {item.reason && (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-700 leading-relaxed flex items-start gap-2">
-                        <span className="material-symbols-outlined text-[16px] text-[#005c55] shrink-0 mt-0.5">
-                          auto_awesome
-                        </span>
-                        <div>
-                          <span className="font-semibold text-slate-900">Đánh giá độ phù hợp: </span>
-                          <span>{item.reason}</span>
-                        </div>
-                      </div>
-                    )}
-
                     {/* Tóm tắt kinh nghiệm / CV */}
                     {item.summary && (
                       <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
@@ -400,7 +613,20 @@ export default function CvSearchPage() {
                     )}
 
                     {/* Nút hành động */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
+                      {item.candidateId && openChatWithCandidate && (
+                        <button
+                          type="button"
+                          onClick={() => handleContact(item)}
+                          disabled={contactingCandidateId === item.candidateId}
+                          className="px-3.5 py-1.5 bg-white hover:bg-[#e6f7f5] text-[#005c55] border border-[#005c55]/30 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">chat</span>
+                          <span>
+                            {contactingCandidateId === item.candidateId ? 'Đang mở...' : 'Liên hệ'}
+                          </span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOpenDetail(item)}
@@ -415,6 +641,31 @@ export default function CvSearchPage() {
               })}
             </div>
           )}
+
+          {/* Phân trang */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-2 pt-4">
+              <button
+                type="button"
+                disabled={page <= 0 || loading}
+                onClick={(e) => handleSearch(e, page - 1)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Trang trước
+              </button>
+              <span className="text-xs text-slate-500 font-medium">
+                Trang {page + 1} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages - 1 || loading}
+                onClick={(e) => handleSearch(e, page + 1)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Trang sau
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -426,14 +677,14 @@ export default function CvSearchPage() {
           </div>
           <div className="max-w-md mx-auto space-y-2">
             <h3 className="text-base font-bold text-slate-900">
-              Tìm kiếm ứng viên thông minh với 3 tầng lọc
+              Tìm kiếm ứng viên thông minh và minh bạch
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              1. <strong>Hiểu ý định</strong>: AI tự trích xuất kinh nghiệm, địa điểm, chức danh và kỹ năng từ câu nói.
+              1. <strong>Bộ lọc tiêu chí</strong>: Chọn vị trí, kỹ năng, kinh nghiệm, địa điểm, trình độ và ngành nghề.
               <br />
-              2. <strong>Lọc dữ liệu lớn</strong>: Truy vấn PostgreSQL JSONB tốc độ cao trên toàn bộ CV công khai.
+              2. <strong>Truy vấn tốc độ cao</strong>: Lọc PostgreSQL JSONB GIN index trên dữ liệu CV đã chuẩn hóa.
               <br />
-              3. <strong>Xếp hạng thông minh</strong>: AI đối chiếu và giải thích lý do từng ứng viên phù hợp.
+              3. <strong>Xếp hạng chuẩn xác</strong>: Thuật toán Weighted Matching so khớp đa tiêu chí và giải thích lý do cụ thể.
             </p>
           </div>
         </div>
@@ -454,4 +705,3 @@ export default function CvSearchPage() {
     </div>
   );
 }
-

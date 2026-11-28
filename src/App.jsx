@@ -47,9 +47,11 @@ import FeaturePackageManagementPage from './presentation/pages/admin/FeaturePack
 import AdminOrderManagementPage from './presentation/pages/admin/AdminOrderManagementPage';
 import FeedbackManagementPage from './presentation/pages/admin/FeedbackManagementPage';
 import PaymentResultPage from './presentation/pages/payment/PaymentResultPage';
+import LiveKitTestPage from './presentation/pages/dev/LiveKitTestPage';
 
 // Common Components
 import ScrollToTop from './presentation/components/common/ScrollToTop';
+import { DialogProvider } from './application/context/DialogContext';
 
 export default function App() {
   useEffect(() => {
@@ -68,9 +70,10 @@ export default function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <Routes>
+    <DialogProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+        <Routes>
         {/* Candidate Portal Routes with unified Header & Footer */}
         <Route element={<CandidateLayout />}>
           <Route path="/" element={<HomePage />} />
@@ -102,6 +105,9 @@ export default function App() {
         {/* Payment Result & Success Pages (Standalone - No Portal Layout) */}
         <Route path="/payment/result" element={<PaymentResultPage />} />
         <Route path="/payment/success" element={<PaymentResultPage />} />
+
+        {/* Development LiveKit WebRTC Test Route (Giai đoạn 1) */}
+        <Route path="/dev/livekit-test" element={<LiveKitTestPage />} />
 
         {/* Recruiter Onboarding Routes */}
         <Route path="/recruiter/first-company-info" element={<FirstCompanyInfoPage />} />
@@ -146,5 +152,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
+    </DialogProvider>
   );
 }

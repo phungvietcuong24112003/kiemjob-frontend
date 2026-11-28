@@ -14,6 +14,7 @@ import { applicationApi } from '../../../infrastructure/api/applicationApi';
 import { savedJobApi } from '../../../infrastructure/api/savedJobApi';
 import { recommendationApi } from '../../../infrastructure/api/recommendationApi';
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
+import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
 import RichTextViewer from '../../components/editor/RichTextViewer';
 
 import { SITE_URL } from '../../../config/site';
@@ -113,6 +114,11 @@ const mapSimilarJob = (item) => {
       ? new Date(item.postedAt).toLocaleDateString('vi-VN')
       : 'Gần đây',
     is_featured: item.isFeatured ?? item.is_featured ?? false,
+    companyMembershipTier:
+      item.companyMembershipTier ??
+      item.company_membership_tier ??
+      (typeof item.company === 'object' ? item.company?.membershipTier : null) ??
+      'bronze',
     location:
       item.location ||
       item.provinceName ||
@@ -420,6 +426,11 @@ export default function JobDetailPage() {
             ? new Date(data.postedAt).toLocaleDateString('vi-VN')
             : 'Mới đăng',
           is_featured: data.isFeatured ?? data.is_featured ?? false,
+          companyMembershipTier:
+            data.companyMembershipTier ??
+            data.company_membership_tier ??
+            (typeof data.company === 'object' ? data.company?.membershipTier : null) ??
+            'bronze',
           experience_level:
             data.experienceLevel ?? data.experience_level ?? '',
           min_experience_years:
@@ -724,18 +735,35 @@ export default function JobDetailPage() {
           <article className="lg:col-span-8 flex flex-col gap-6">
             
             {/* Job Header Master Card */}
-            <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#eaedff] flex flex-col gap-6 relative overflow-hidden">
-              <div className="absolute -top-12 -right-12 w-48 h-48 rounded-full bg-[#005c55]/5 blur-2xl pointer-events-none"></div>
+            <div className={`rounded-2xl shadow-sm flex flex-col relative overflow-hidden transition-all ${
+              (job.is_featured || job.isFeatured)
+                ? getFeaturedCardBorderClass(job.companyMembershipTier)
+                : 'bg-white border border-[#eaedff]'
+            }`}>
+              {job.is_featured && (
+                <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-white px-5 py-2.5 text-xs font-bold flex items-center justify-between tracking-wide shadow-xs">
+                  <span className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[17px]">verified</span>
+                    Vị trí tuyển dụng ưu tiên — Doanh nghiệp phản hồi hồ sơ nhanh chóng
+                  </span>
+                  <span className="bg-white/20 backdrop-blur-xs px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[13px]">stars</span>
+                    VIP HIGHLIGHT
+                  </span>
+                </div>
+              )}
+              <div className="p-6 sm:p-8 flex flex-col gap-6 relative">
+                <div className="absolute -top-12 -right-12 w-48 h-48 rounded-full bg-[#005c55]/5 blur-2xl pointer-events-none"></div>
 
-              {/* Badges Row */}
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  {job.is_featured && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-sm">
-                      <span className="material-symbols-outlined text-[15px]">bolt</span>
-                      Tin Nổi Bật VIP
-                    </span>
-                  )}
+                {/* Badges Row */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {job.is_featured && (
+                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-extrabold shadow-xs tracking-wide">
+                        <span className="material-symbols-outlined text-[15px]">local_fire_department</span>
+                        Tin Nổi Bật VIP
+                      </span>
+                    )}
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#9cf2e8] text-[#00201d] text-xs font-bold">
                     <span className="material-symbols-outlined text-[15px]">verified</span>
                     Tuyển gấp
@@ -757,9 +785,26 @@ export default function JobDetailPage() {
 
                 {/* Company Name & Meta Info */}
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-[#3e4947] flex-wrap">
-                  <span className="text-[#131b2e] font-bold hover:text-[#005c55] cursor-pointer transition-colors">
-                    {job.company}
-                  </span>
+                  {(() => {
+                    const tierStyle = getCompanyTierStyle(job.companyMembershipTier);
+                    return (
+                      <Link
+                        to={`/companies/${job.companyId}`}
+                        className={`font-bold transition-colors hover:underline flex items-center gap-1 min-w-0 max-w-[280px] sm:max-w-[400px] md:max-w-[500px] ${tierStyle.textClass}`}
+                        title={`Doanh nghiệp hạng ${tierStyle.label} - ${job.company}`}
+                      >
+                        <span className="truncate whitespace-nowrap">{job.company}</span>
+                        {tierStyle.icon && (
+                          <span className={`material-symbols-outlined text-[15px] shrink-0 ${tierStyle.iconColor}`}>
+                            {tierStyle.icon}
+                          </span>
+                        )}
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold shadow-2xs shrink-0 whitespace-nowrap ${tierStyle.badgeClass}`}>
+                          {tierStyle.label}
+                        </span>
+                      </Link>
+                    );
+                  })()}
                   <span className="text-[#bdc9c6]">•</span>
                   <span className="flex items-center gap-1">
                     <span className="material-symbols-outlined text-[16px] text-[#005c55]">location_on</span>
@@ -884,6 +929,7 @@ export default function JobDetailPage() {
                   </div>
                 </div>
               </div>
+              </div>
             </div>
 
             {/* AI Smart Match Box (nếu có đề xuất AI) */}
@@ -907,6 +953,111 @@ export default function JobDetailPage() {
                 </div>
               </div>
             )}
+
+            {/* Section: Yêu cầu ứng viên (Requirements) */}
+            <section className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#eaedff] flex flex-col gap-6">
+              <div className="flex items-center gap-3">
+                <span className="w-2.5 h-7 rounded-full bg-[#005c55]"></span>
+                <h2 className="text-xl sm:text-2xl font-bold text-[#131b2e]">
+                  Yêu cầu ứng viên
+                </h2>
+              </div>
+
+              {/* Kỹ năng bắt buộc */}
+              <div className="flex flex-col gap-3">
+                <span className="text-xs sm:text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[#ba1a1a] text-[18px]">emergency</span>
+                  Kỹ năng chuyên môn bắt buộc (Required Skills):
+                </span>
+
+                {(() => {
+                  const combinedSkills = [];
+                  const seen = new Set();
+                  if (Array.isArray(job.requiredSkills)) {
+                    job.requiredSkills.forEach((s) => {
+                      const clean = (s || '').trim();
+                      if (clean && !seen.has(clean.toLowerCase())) {
+                        seen.add(clean.toLowerCase());
+                        combinedSkills.push(clean);
+                      }
+                    });
+                  }
+                  jobSkills.forEach((skill) => {
+                    const clean = (skill.skillName ?? skill.skill_name ?? '').trim();
+                    if (clean && !seen.has(clean.toLowerCase())) {
+                      seen.add(clean.toLowerCase());
+                      combinedSkills.push(clean);
+                    }
+                  });
+                  return combinedSkills.length > 0 ? (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {combinedSkills.map((skillName, idx) => (
+                        <span
+                          key={`${skillName}-${idx}`}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs border border-[#9cf2e8]"
+                        >
+                          {skillName}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
+                        {job.categoryName || 'Chuyên môn nghiệp vụ'}
+                      </span>
+                      <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
+                        Kỹ năng làm việc nhóm
+                      </span>
+                      <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
+                        Tư duy phản biện
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                {/* Tiêu chí chi tiết */}
+                <ul className="flex flex-col gap-2.5 pt-3 text-xs sm:text-sm text-[#3e4947]">
+                  <li className="flex items-start gap-2.5">
+                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
+                    <span>
+                      {job.min_experience_years
+                        ? `Tối thiểu ${job.min_experience_years} năm kinh nghiệm thực chiến trong lĩnh vực tương đương.`
+                        : `Cấp bậc yêu cầu: ${EXPERIENCE_LEVELS[job.experience_level] || job.experience_level || 'Phù hợp mọi cấp bậc ứng viên'}.`}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
+                    <span>
+                      Trình độ học vấn: <strong>{job.education_requirement || 'Tốt nghiệp Đại học / Cao đẳng chuyên ngành liên quan'}</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
+                    <span>
+                      Kỹ năng giải quyết vấn đề linh hoạt, tinh thần trách nhiệm cao và khả năng chịu được áp lực công việc.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Điểm cộng ưu tiên */}
+              <div className="flex flex-col gap-3 pt-2 border-t border-[#eaedff]">
+                <span className="text-xs sm:text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[#006c4e] text-[18px]">stars</span>
+                  Điểm cộng ưu tiên (Nice-to-have):
+                </span>
+                <ul className="flex flex-col gap-2 text-xs sm:text-sm text-[#3e4947]">
+                  <li className="flex items-start gap-2.5">
+                    <span className="material-symbols-outlined text-[#006c4e] text-[18px] shrink-0 mt-0.5">add_task</span>
+                    <span>Có kinh nghiệm làm việc trong môi trường đa quốc gia hoặc các dự án quy mô lớn.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="material-symbols-outlined text-[#006c4e] text-[18px] shrink-0 mt-0.5">add_task</span>
+                    <span>Khả năng đọc hiểu tài liệu và giao tiếp tiếng Anh chuyên ngành tốt.</span>
+                  </li>
+                </ul>
+              </div>
+            </section>
 
             {/* Section: Mô tả công việc (Job Purpose & Details) */}
             <section className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#eaedff] flex flex-col gap-6">
@@ -970,91 +1121,6 @@ export default function JobDetailPage() {
                     </ul>
                   </div>
                 )}
-              </div>
-            </section>
-
-            {/* Section: Yêu cầu ứng viên (Requirements) */}
-            <section className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#eaedff] flex flex-col gap-6">
-              <div className="flex items-center gap-3">
-                <span className="w-2.5 h-7 rounded-full bg-[#005c55]"></span>
-                <h2 className="text-xl sm:text-2xl font-bold text-[#131b2e]">
-                  Yêu cầu ứng viên
-                </h2>
-              </div>
-
-              {/* Kỹ năng bắt buộc */}
-              <div className="flex flex-col gap-3">
-                <span className="text-xs sm:text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[#ba1a1a] text-[18px]">emergency</span>
-                  Kỹ năng chuyên môn bắt buộc (Required Skills):
-                </span>
-
-                {jobSkills.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {jobSkills.map((skill, idx) => (
-                      <span
-                        key={skill.id || idx}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs border border-[#9cf2e8]"
-                      >
-                        {skill.skillName ?? skill.skill_name ?? 'Kỹ năng'}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
-                      {job.categoryName || 'Chuyên môn nghiệp vụ'}
-                    </span>
-                    <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
-                      Kỹ năng làm việc nhóm
-                    </span>
-                    <span className="px-3.5 py-1.5 rounded-lg bg-[#9cf2e8]/50 text-[#00201d] font-semibold text-xs">
-                      Tư duy phản biện
-                    </span>
-                  </div>
-                )}
-
-                {/* Tiêu chí chi tiết */}
-                <ul className="flex flex-col gap-2.5 pt-3 text-xs sm:text-sm text-[#3e4947]">
-                  <li className="flex items-start gap-2.5">
-                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
-                    <span>
-                      {job.min_experience_years
-                        ? `Tối thiểu ${job.min_experience_years} năm kinh nghiệm thực chiến trong lĩnh vực tương đương.`
-                        : `Cấp bậc yêu cầu: ${EXPERIENCE_LEVELS[job.experience_level] || job.experience_level || 'Phù hợp mọi cấp bậc ứng viên'}.`}
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
-                    <span>
-                      Trình độ học vấn: <strong>{job.education_requirement || 'Tốt nghiệp Đại học / Cao đẳng chuyên ngành liên quan'}</strong>.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="material-symbols-outlined text-[#005c55] text-[16px] shrink-0 mt-0.5">fiber_manual_record</span>
-                    <span>
-                      Kỹ năng giải quyết vấn đề linh hoạt, tinh thần trách nhiệm cao và khả năng chịu được áp lực công việc.
-                    </span>
-                  </li>
-                </ul>
-              </div>
-
-              {/* Điểm cộng ưu tiên */}
-              <div className="flex flex-col gap-3 pt-2 border-t border-[#eaedff]">
-                <span className="text-xs sm:text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[#006c4e] text-[18px]">stars</span>
-                  Điểm cộng ưu tiên (Nice-to-have):
-                </span>
-                <ul className="flex flex-col gap-2 text-xs sm:text-sm text-[#3e4947]">
-                  <li className="flex items-start gap-2.5">
-                    <span className="material-symbols-outlined text-[#006c4e] text-[18px] shrink-0 mt-0.5">add_task</span>
-                    <span>Có kinh nghiệm làm việc trong môi trường đa quốc gia hoặc các dự án quy mô lớn.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="material-symbols-outlined text-[#006c4e] text-[18px] shrink-0 mt-0.5">add_task</span>
-                    <span>Khả năng đọc hiểu tài liệu và giao tiếp tiếng Anh chuyên ngành tốt.</span>
-                  </li>
-                </ul>
               </div>
             </section>
 
@@ -1461,7 +1527,11 @@ export default function JobDetailPage() {
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                       navigate(`/jobs/${item.id}`);
                     }}
-                    className="p-5 rounded-2xl border border-[#eaedff] hover:border-[#80d5cb] hover:shadow-md transition-all cursor-pointer bg-white relative flex flex-col justify-between group"
+                    className={`p-5 rounded-2xl transition-all cursor-pointer relative flex flex-col justify-between group overflow-hidden ${
+                      (item.is_featured || item.isFeatured)
+                        ? getFeaturedCardBorderClass(item.companyMembershipTier)
+                        : 'border border-[#eaedff] hover:border-[#80d5cb] hover:shadow-md bg-white'
+                    }`}
                   >
                     {/* VIP Promotion Badge */}
                     {item.is_featured && (
@@ -1492,9 +1562,19 @@ export default function JobDetailPage() {
                           <h3 className="text-sm font-bold text-[#131b2e] leading-snug line-clamp-1 group-hover:text-[#005c55] transition-colors">
                             {item.title}
                           </h3>
-                          <p className="text-xs text-[#3e4947] font-medium mt-0.5 line-clamp-1">
-                            {item.company}
-                          </p>
+                          {(() => {
+                            const simTierStyle = getCompanyTierStyle(item.companyMembershipTier);
+                            return (
+                              <p className={`text-xs font-semibold mt-0.5 flex items-center gap-1 min-w-0 w-full overflow-hidden ${simTierStyle.textClass}`}>
+                                <span className="truncate whitespace-nowrap">{item.company}</span>
+                                {simTierStyle.icon && (
+                                  <span className={`material-symbols-outlined text-[13px] shrink-0 ${simTierStyle.iconColor}`}>
+                                    {simTierStyle.icon}
+                                  </span>
+                                )}
+                              </p>
+                            );
+                          })()}
                         </div>
                       </div>
 

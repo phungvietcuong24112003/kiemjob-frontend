@@ -13,6 +13,7 @@ export default function ApplicantTable({
   onBulkChange,
   onOpenCv,
   onRescore,
+  onLoadSavedScore,
   onScheduleInterview,
   showJobColumn = false,
   loading = false,
@@ -47,11 +48,18 @@ export default function ApplicantTable({
         error: sessionScore.error,
       };
     }
-    // Fallback nếu app có sẵn (từ mock hoặc prop)
+    // Fallback nếu app có sẵn từ PostgreSQL (ApplicationResponse)
     if (app.aiOverallScore !== undefined || app.aiScoreStatus !== undefined) {
       const st = (app.aiScoreStatus || 'NOT_SCORED').toLowerCase();
       return {
-        status: st === 'success' ? 'success' : st === 'no_text' ? 'no_text' : st === 'failed' ? 'failed' : 'idle',
+        status:
+          st === 'success'
+            ? 'success'
+            : st === 'no_text' || st === 'insufficient_data'
+            ? 'no_text'
+            : st === 'failed'
+            ? 'failed'
+            : 'idle',
         data: app,
         overallScore: app.aiOverallScore,
         error: null,
@@ -245,6 +253,9 @@ export default function ApplicantTable({
             setSelectedAiApp(app);
             setSelectedScoreData(sc.data);
             setIsAiModalOpen(true);
+            if (sc.data?.skillScore === undefined && onLoadSavedScore) {
+              onLoadSavedScore(app.id);
+            }
           }}
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all hover:scale-105 shadow-xs ${badge.badgeClass}`}
           title="Bấm để xem phân tích chi tiết độ phù hợp AI"
@@ -496,7 +507,6 @@ export default function ApplicantTable({
                 </th>
                 <th className="py-3.5 px-4">Ứng viên</th>
                 {showJobColumn && <th className="py-3.5 px-4">Tin tuyển dụng</th>}
-                <th className="py-3.5 px-4">Điểm AI</th>
                 <th className="py-3.5 px-4">Trạng thái</th>
                 <th className="py-3.5 px-4">Ngày nộp</th>
                 <th className="py-3.5 px-4 text-right">Thao tác</th>
@@ -506,7 +516,7 @@ export default function ApplicantTable({
               {loading ? (
                 <tr>
                   <td
-                    colSpan={showJobColumn ? 7 : 6}
+                    colSpan={showJobColumn ? 6 : 5}
                     className="py-12 text-center text-slate-400"
                   >
                     <div className="flex flex-col items-center justify-center gap-2">
@@ -518,7 +528,7 @@ export default function ApplicantTable({
               ) : filteredApplications.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={showJobColumn ? 7 : 6}
+                    colSpan={showJobColumn ? 6 : 5}
                     className="py-12 text-center text-slate-400"
                   >
                     <div className="flex flex-col items-center justify-center gap-2">
@@ -596,11 +606,6 @@ export default function ApplicantTable({
                           </div>
                         </td>
                       )}
-
-                      {/* Cột Điểm AI */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {renderAiScoreCell(app)}
-                      </td>
 
                       {/* Trạng thái & Dropdown chuyển trạng thái */}
                       <td className="py-3.5 px-4">
@@ -718,7 +723,8 @@ export default function ApplicantTable({
             setSelectedScoreData(null);
           }}
           application={selectedAiApp}
-          scoreData={selectedScoreData}
+          scoreData={aiScores[selectedAiApp.id]?.data || selectedScoreData}
+          loadingDetail={aiScores[selectedAiApp.id]?.status === 'loading_detail'}
           onRescore={onRescore}
         />
       )}

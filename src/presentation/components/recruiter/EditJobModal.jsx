@@ -3,6 +3,8 @@ import jobPostApi from '../../../infrastructure/api/jobPostApi';
 import { provinceApi } from '../../../infrastructure/api/provinceApi';
 import { getCompanyAddresses } from '../../../infrastructure/api/companyApi';
 import RichTextEditor from '../editor/RichTextEditor';
+import RequiredSkillsInput from './RequiredSkillsInput';
+import { useDialog } from '../../../application/context/DialogContext';
 
 /**
  * EditJobModal - Modal chỉnh sửa tin tuyển dụng & các mục chi tiết
@@ -16,9 +18,11 @@ export default function EditJobModal({
   onSaved,
   initialTab = 'general',
 }) {
+  const { confirm } = useDialog();
   const [activeTab, setActiveTab] = useState(initialTab); // 'general' | 'addresses' | 'details'
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [requiredSkills, setRequiredSkills] = useState([]);
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
@@ -58,6 +62,7 @@ export default function EditJobModal({
         salaryMax: job.salaryMax !== null && job.salaryMax !== undefined ? job.salaryMax : '',
         status: job.status || 'open',
       });
+      setRequiredSkills(Array.isArray(job.requiredSkills) ? job.requiredSkills : []);
 
       setDetailsList(
         Array.isArray(jobDetails) && jobDetails.length > 0
@@ -189,9 +194,14 @@ export default function EditJobModal({
   const handleRemoveDetail = async (index) => {
     const target = detailsList[index];
     if (target.id) {
-      if (!window.confirm(`Bạn có chắc chắn muốn xóa mục "${target.title}" này?`)) {
-        return;
-      }
+      const confirmed = await confirm({
+        title: 'Xóa mục chi tiết',
+        message: `Bạn có chắc chắn muốn xóa mục "${target.title}" này?`,
+        confirmText: 'Xóa mục',
+        cancelText: 'Hủy bỏ',
+        variant: 'danger',
+      });
+      if (!confirmed) return;
       try {
         await jobPostApi.deleteJobDetail(job.id, target.id);
       } catch (err) {
@@ -274,6 +284,7 @@ export default function EditJobModal({
         salaryMax: max,
         status: formData.status,
         addresses: validAddresses,
+        requiredSkills: requiredSkills,
       };
 
       await jobPostApi.updateJobPost(job.id, payload);
@@ -458,6 +469,18 @@ export default function EditJobModal({
                     <option value="hybrid">Linh hoạt kết hợp (Hybrid)</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Kỹ năng chuyên môn yêu cầu */}
+              <div>
+                <label className="block text-xs font-bold text-[#131b2e] mb-1">
+                  Kỹ năng chuyên môn yêu cầu (Required Skills)
+                </label>
+                <RequiredSkillsInput
+                  value={requiredSkills}
+                  onChange={setRequiredSkills}
+                  compact
+                />
               </div>
 
               {/* Số lượng tuyển & Học vấn */}

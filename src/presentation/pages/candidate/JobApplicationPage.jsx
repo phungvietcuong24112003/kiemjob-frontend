@@ -4,6 +4,7 @@ import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
 import { applicationApi } from '../../../infrastructure/api/applicationApi';
 import { getInterviewsByApplication } from '../../../infrastructure/api/interviewApi';
 import { useChat } from '../../../application/context/ChatContext';
+import { useDialog } from '../../../application/context/DialogContext';
 
 const STATUS_CONFIG = {
   pending: {
@@ -96,6 +97,7 @@ const formatSalary = (min, max) => {
 };
 
 export default function JobApplicationPage() {
+  const { confirm } = useDialog();
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const appIdParam = searchParams.get('appId');
@@ -227,9 +229,14 @@ export default function JobApplicationPage() {
   }, [loadApplications]);
 
   const handleWithdraw = async (id, title) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn rút hồ sơ ứng tuyển vị trí "${title || 'này'}"?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Rút hồ sơ ứng tuyển',
+      message: `Bạn có chắc chắn muốn rút hồ sơ ứng tuyển vị trí "${title || 'này'}"?`,
+      confirmText: 'Rút hồ sơ',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
       await applicationApi.withdrawApplication(id);

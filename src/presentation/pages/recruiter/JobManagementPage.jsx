@@ -7,10 +7,14 @@ import {
   updateJobPostStatus,
   deleteJobPost as deleteJobPostApi,
 } from '../../../infrastructure/api';
-import JobPostingPaymentModal from './components/JobPostingPaymentModal';
+import PromoteJobModal from './components/PromoteJobModal';
+import { getFeaturedRemainingInfo } from '../../../infrastructure/utils/featuredUtils';
+import { useDialog } from '../../../application/context/DialogContext';
+
 
 export default function JobManagementPage() {
   const navigate = useNavigate();
+  const { confirm } = useDialog();
 
   // State
   const [searchTerm, setSearchTerm] = useState('');
@@ -22,12 +26,9 @@ export default function JobManagementPage() {
   const [toastMsg, setToastMsg] = useState(null);
 
   // Payment & Renewal Modal State
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentJob, setPaymentJob] = useState(null);
-  const [paymentMode, setPaymentMode] = useState('pay'); // 'pay' | 'renew'
-
   const [jobs, setJobs] = useState([]);
   const [companyName, setCompanyName] = useState('Doanh nghiệp');
+  const [companyStatus, setCompanyStatus] = useState('approved');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -68,6 +69,9 @@ export default function JobManagementPage() {
       if (recruiter?.companyName || recruiter?.company_name) {
         setCompanyName(recruiter.companyName || recruiter.company_name);
       }
+      if (recruiter?.status) {
+        setCompanyStatus(String(recruiter.status).toLowerCase());
+      }
 
       if (!companyId) {
         throw new Error('Không tìm thấy thông tin công ty của nhà tuyển dụng.');
@@ -107,7 +111,7 @@ export default function JobManagementPage() {
         let status = rawStatus;
         let statusLabel = 'Chưa xác định';
 
-        const isAwaitingPayment = postingType === 'PAID' && rawStatus === 'draft' && modStatus === 'APPROVED';
+        const isAwaitingPayment = false;
 
         if (isAwaitingPayment) {
           status = 'awaiting_payment';
@@ -226,9 +230,14 @@ export default function JobManagementPage() {
   };
 
   const handleDeleteJob = async (jobId) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa tin tuyển dụng này không? Thao tác không thể hoàn tác.')) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Xóa tin tuyển dụng',
+      message: 'Bạn có chắc chắn muốn xóa tin tuyển dụng này không? Thao tác không thể hoàn tác.',
+      confirmText: 'Xóa tin',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
       await deleteJobPostApi(jobId);
@@ -291,25 +300,37 @@ export default function JobManagementPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleOpenBoost(null)}
-            className="h-9 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 transition-colors flex items-center gap-1 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px] text-amber-600">rocket_launch</span>
-            <span>Nâng Cấp Gói Tin</span>
-          </button>
+        {companyStatus !== 'deleted' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleOpenBoost(null)}
+              className="h-9 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 transition-colors flex items-center gap-1 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-amber-600">rocket_launch</span>
+              <span>Nâng Cấp Gói Tin</span>
+            </button>
 
-          <Link
-            to="/recruiter/post-job"
-            className="h-9 px-3.5 rounded-lg bg-[#005c55] text-white hover:bg-[#007952] text-xs font-semibold shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]">add</span>
-            <span>Đăng tin mới</span>
-          </Link>
-        </div>
+            <Link
+              to="/recruiter/post-job"
+              className="h-9 px-3.5 rounded-lg bg-[#005c55] text-white hover:bg-[#007952] text-xs font-semibold shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">add</span>
+              <span>Đăng tin mới</span>
+            </Link>
+          </div>
+        )}
       </div>
+
+      {companyStatus === 'deleted' && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-start gap-2.5">
+          <span className="material-symbols-outlined text-[20px] text-[#ba1a1a] shrink-0">block</span>
+          <div>
+            <p className="font-bold">Doanh nghiệp của bạn đã ngừng hoạt động hoặc bị xóa khỏi hệ thống.</p>
+            <p className="text-rose-800 mt-0.5">Toàn bộ tin tuyển dụng đã được đóng. Bạn không thể đăng tin mới, mở lại tin hoặc mua gói quảng bá, nhưng vẫn có thể xem lịch sử ứng tuyển và hội thoại.</p>
+          </div>
+        </div>
+      )}
 
       {/* Filter & Search Toolbar */}
       <div className="p-3.5 rounded-xl bg-white shadow-xs border border-slate-200 space-y-3">
@@ -480,7 +501,11 @@ export default function JobManagementPage() {
           sortedJobs.map((job) => (
             <div
               key={job.id}
-              className="p-4 rounded-xl bg-white shadow-xs border border-slate-200 hover:border-slate-300 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              className={`p-4 rounded-xl shadow-xs transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                Boolean(job.isFeatured ?? job.is_featured)
+                  ? 'bg-gradient-to-r from-amber-50/40 via-white to-orange-50/20 border-2 border-amber-300'
+                  : 'bg-white border border-slate-200 hover:border-slate-300'
+              }`}
             >
               {/* Left Column: Job Info */}
               <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -547,6 +572,23 @@ export default function JobManagementPage() {
                         Hạn hiển thị: {new Date(job.paidUntil).toLocaleDateString('vi-VN')}
                       </span>
                     )}
+
+                    {Boolean(job.isFeatured ?? job.is_featured) && (() => {
+                      const { remainingText, untilTitle } = getFeaturedRemainingInfo(
+                        job.featuredUntil ?? job.featured_until
+                      );
+                      return (
+                        <span
+                          title={untilTitle}
+                          className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs tracking-wide"
+                        >
+                          <span className="material-symbols-outlined text-[13px]">local_fire_department</span>
+                          <span>
+                            Đang Nổi Bật{remainingText ? ` (${remainingText})` : ''}
+                          </span>
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {job.rejectionReason && (
@@ -605,40 +647,6 @@ export default function JobManagementPage() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {/* Nút Thanh toán ngay cho tin PAID chờ thanh toán */}
-                  {job.isAwaitingPayment && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentJob(job);
-                        setPaymentMode('pay');
-                        setShowPaymentModal(true);
-                      }}
-                      className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1 shadow-xs transition-colors cursor-pointer animate-pulse"
-                      title="Thanh toán phí đăng tin qua VNPay"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">credit_card</span>
-                      <span>Thanh toán ngay</span>
-                    </button>
-                  )}
-
-                  {/* Nút Gia hạn cho tin PAID */}
-                  {job.postingType === 'PAID' && !job.isAwaitingPayment && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentJob(job);
-                        setPaymentMode('renew');
-                        setShowPaymentModal(true);
-                      }}
-                      className="h-8 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                      title="Gia hạn thời gian hiển thị tin"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">history</span>
-                      <span className="hidden sm:inline">Gia hạn</span>
-                    </button>
-                  )}
-
                   <Link
                     to={`/recruiter/jobs/${job.id}`}
                     className="h-8 px-3 rounded-lg bg-[#005c55] hover:bg-[#007952] text-white text-xs font-semibold flex items-center gap-1 transition-colors shadow-xs"
@@ -646,32 +654,37 @@ export default function JobManagementPage() {
                     <span>Chi tiết</span>
                   </Link>
 
-                  <button
-                    type="button"
-                    onClick={() => handleToggleJobStatus(job.id)}
-                    className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer ${
-                      job.status === 'closed'
-                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                    title={job.status === 'closed' ? 'Mở lại tuyển dụng' : 'Tạm dừng tuyển'}
-                  >
-                    <span className="material-symbols-outlined text-[15px]">
-                      {job.status === 'closed' ? 'play_arrow' : 'pause'}
-                    </span>
-                    <span className="hidden sm:inline">
-                      {job.status === 'closed' ? 'Mở lại' : 'Tạm dừng'}
-                    </span>
-                  </button>
+                  {companyStatus !== 'deleted' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBoost(job)}
+                        className="h-8 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1 transition-colors border border-amber-200 cursor-pointer"
+                        title="Nâng cấp gói nổi bật cho tin tuyển dụng"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-amber-600">rocket_launch</span>
+                        <span className="hidden sm:inline">{Boolean(job.isFeatured ?? job.is_featured) ? 'Gia hạn' : 'Đẩy tin'}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteJob(job.id)}
-                    className="h-8 w-8 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center cursor-pointer"
-                    title="Xóa tin tuyển dụng"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">delete</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleJobStatus(job.id)}
+                        className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer ${
+                          job.status === 'closed'
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                        title={job.status === 'closed' ? 'Mở lại tuyển dụng' : 'Tạm dừng tuyển'}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">
+                          {job.status === 'closed' ? 'play_arrow' : 'pause'}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {job.status === 'closed' ? 'Mở lại' : 'Tạm dừng'}
+                        </span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -679,107 +692,55 @@ export default function JobManagementPage() {
         )}
       </div>
 
-      {/* Promotion Modal */}
-      {showBoostModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-xl rounded-xl shadow-xl p-5 border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-amber-600 text-xl">rocket_launch</span>
-                <h3 className="text-base font-bold text-slate-900">Nâng Cấp Gói Quảng Bá Tin</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowBoostModal(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600">
-              Chọn gói quảng bá tin tuyển dụng tối ưu để ghim tin lên đầu trang và tiếp cận thêm nhiều ứng viên tiềm năng:
-            </p>
-
-            {loadingPackages && (
-              <div className="py-10 text-center">
-                <div className="inline-block w-6 h-6 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
-                <p className="mt-2 text-xs text-slate-500">Đang tải danh sách gói...</p>
-              </div>
-            )}
-
-            {!loadingPackages && packageError && (
-              <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-center">
-                <p className="text-xs text-red-600">{packageError}</p>
-                <button
-                  type="button"
-                  onClick={loadFeaturePackages}
-                  className="mt-2 px-3 py-1 bg-red-600 text-white text-xs font-semibold rounded"
-                >
-                  Thử lại
-                </button>
-              </div>
-            )}
-
-            {!loadingPackages && !packageError && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {featurePackages.length === 0 ? (
-                  <p className="col-span-3 text-center text-xs text-slate-400 py-6">
-                    Hiện chưa có gói quảng bá nào đang hoạt động
-                  </p>
-                ) : (
-                  featurePackages.map((pkg) => (
-                    <div
-                      key={pkg.id}
-                      className="p-3 rounded-lg border border-slate-200 bg-slate-50 hover:border-[#005c55] transition-colors flex flex-col justify-between"
-                    >
-                      <div className="space-y-1">
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-[#005c55]">
-                          {pkg.durationDays || pkg.duration_days || 7} ngày
-                        </span>
-                        <h4 className="text-xs font-bold text-slate-900">{pkg.name}</h4>
-                        <p className="text-[11px] text-slate-500 leading-snug">{pkg.description}</p>
-                      </div>
-
-                      <div className="pt-2 mt-2 border-t border-slate-200">
-                        <div className="text-xs font-bold text-[#005c55]">
-                          {new Intl.NumberFormat('vi-VN').format(pkg.price || 0)} đ
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            showToast(`Đã kích hoạt gói: ${pkg.name}`);
-                            setShowBoostModal(false);
-                          }}
-                          className="w-full mt-1.5 py-1 bg-[#005c55] hover:bg-[#007952] text-white rounded text-xs font-semibold cursor-pointer"
-                        >
-                          Kích hoạt
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+      {/* Promotion Modal (VNPay / MoMo) */}
+      {showBoostModal && loadingPackages && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl p-8 text-center shadow-xl border border-slate-200 space-y-2">
+            <div className="inline-block w-7 h-7 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
+            <p className="text-xs font-semibold text-slate-600">Đang tải danh sách gói nổi bật...</p>
           </div>
         </div>
       )}
 
-      {/* Modal Thanh toán & Gia hạn tin tuyển dụng */}
-      <JobPostingPaymentModal
-        isOpen={showPaymentModal}
+      {showBoostModal && !loadingPackages && packageError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-xl border border-red-200 space-y-3">
+            <p className="text-xs font-semibold text-red-600">{packageError}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBoostModal(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={loadFeaturePackages}
+                className="px-3 py-1.5 rounded-lg bg-[#005c55] text-white text-xs font-semibold"
+              >
+                Thử lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PromoteJobModal
+        isOpen={showBoostModal && !loadingPackages && !packageError}
         onClose={() => {
-          setShowPaymentModal(false);
-          setPaymentJob(null);
+          setShowBoostModal(false);
+          setSelectedJobForBoost(null);
         }}
-        job={paymentJob}
-        mode={paymentMode}
-        onSuccess={() => {
-          setShowPaymentModal(false);
-          setPaymentJob(null);
+        job={selectedJobForBoost}
+        jobs={jobs}
+        packages={featurePackages}
+        onPromoteSuccess={(data) => {
           loadJobs();
+          showToast(`Đã đẩy top thành công với gói "${data.plan?.name}"!`);
         }}
       />
+
     </div>
   );
 }

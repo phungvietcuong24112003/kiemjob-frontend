@@ -12,23 +12,20 @@ import {
   updateJobDetail,
   deleteJobDetail,
   getRecruiterProfile,
-  jobSpecializationApi,
-  getJobPostSpecializations,
-  updateJobPostSpecializations,
   getProvinces,
   getCompanyAddresses,
   getJobAddresses,
   syncJobAddresses,
   checkJobModeration,
-  jobPostingOrderApi,
 } from '../../../infrastructure/api';
 import { ROLES } from '../../../domain/constants/roles';
 import RichTextEditor from '../../components/editor/RichTextEditor';
+import RequiredSkillsInput from '../../components/recruiter/RequiredSkillsInput';
 
 /**
  * MakePostJobPage - Trang Đăng Tin & Chỉnh Sửa Tin Tuyển Dụng
  * Tích hợp 100% dữ liệu thật từ Backend (Spring Boot + PostgreSQL).
- * Hỗ trợ chọn Danh mục ngành nghề (jobs_categories) và Chuyên môn trực thuộc (job_specializations) dạng Dropdown.
+ * Hỗ trợ chọn Danh mục ngành nghề (jobs_categories) dạng Dropdown.
  */
 export default function MakePostJobPage() {
   const navigate = useNavigate();
@@ -49,12 +46,6 @@ export default function MakePostJobPage() {
     status: 'open', // 'draft' | 'open'
   });
 
-  // Loại tin đăng (FREE / PAID) & Hạn mức Quota
-  const [postingType, setPostingType] = useState('FREE');
-  const [durationDays, setDurationDays] = useState(30);
-  const [quota, setQuota] = useState(null);
-  const [loadingQuota, setLoadingQuota] = useState(false);
-
   // Ngày hiện tại định dạng YYYY-MM-DD dùng để validate hạn chót
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
@@ -71,13 +62,8 @@ export default function MakePostJobPage() {
   const [companyAddresses, setCompanyAddresses] = useState([]);
   const [showCompanyAddrDropdown, setShowCompanyAddrDropdown] = useState(false);
 
-  // Chuyên môn nghề nghiệp (bảng job_specializations & job_post_specializations)
-  const [specializations, setSpecializations] = useState([]);
-  const [selectedSpecIds, setSelectedSpecIds] = useState([]);
-  const [loadingSpecializations, setLoadingSpecializations] = useState(false);
-  const [showQuickAddSpec, setShowQuickAddSpec] = useState(false);
-  const [newSpecName, setNewSpecName] = useState('');
-  const [isCreatingSpec, setIsCreatingSpec] = useState(false);
+  // Kỹ năng chuyên môn yêu cầu
+  const [requiredSkills, setRequiredSkills] = useState([]);
 
   // Nội dung chi tiết bài đăng (bảng job_details: title, content)
   const [jobDetails, setJobDetails] = useState([
@@ -158,32 +144,6 @@ export default function MakePostJobPage() {
       active = false;
     };
   }, []);
-
-  // 1.1 Tải hạn mức đăng tin (Quota) của công ty
-  useEffect(() => {
-    let active = true;
-    const loadQuota = async () => {
-      setLoadingQuota(true);
-      try {
-        const res = await jobPostingOrderApi.getCompanyQuota();
-        const data = res?.data ?? res;
-        if (active) {
-          setQuota(data);
-          if (!isEditing && data?.remainingFreeJobs === 0) {
-            setPostingType('PAID');
-          }
-        }
-      } catch (err) {
-        console.warn('Không thể tải quota tin đăng:', err);
-      } finally {
-        if (active) setLoadingQuota(false);
-      }
-    };
-    loadQuota();
-    return () => {
-      active = false;
-    };
-  }, [isEditing]);
 
   // 2. Tải danh sách tỉnh / thành phố từ Backend API (GET /api/provinces)
   useEffect(() => {
@@ -289,36 +249,7 @@ export default function MakePostJobPage() {
     };
   }, []);
 
-  // 5. Tải danh sách chuyên môn khi category_id thay đổi
-  useEffect(() => {
-    if (!formData.category_id) {
-      setSpecializations([]);
-      return;
-    }
-
-    let active = true;
-    const loadCategorySpecializations = async () => {
-      setLoadingSpecializations(true);
-      try {
-        const data = await jobSpecializationApi.getSpecializations(formData.category_id);
-        if (active) {
-          setSpecializations(Array.isArray(data) ? data : []);
-        }
-      } catch (err) {
-        console.warn('Lỗi khi tải chuyên môn của danh mục:', err);
-      } finally {
-        if (active) setLoadingSpecializations(false);
-      }
-    };
-
-    loadCategorySpecializations();
-
-    return () => {
-      active = false;
-    };
-  }, [formData.category_id]);
-
-  // 6. Nếu ở chế độ Chỉnh sửa (editJobId), tải dữ liệu tin tuyển dụng, chuyên môn & địa chỉ hiện có
+  // 5. Nếu ở chế độ Chỉnh sửa (editJobId), tải dữ liệu tin tuyển dụng & địa chỉ hiện có
   useEffect(() => {
     if (!editJobId) return;
 
@@ -327,10 +258,9 @@ export default function MakePostJobPage() {
 
     const loadExistingJob = async () => {
       try {
-        const [jobRes, detailsRes, specsRes, addressesRes] = await Promise.all([
+        const [jobRes, detailsRes, addressesRes] = await Promise.all([
           getJobPostById(editJobId),
           getJobDetails(editJobId),
-          getJobPostSpecializations(editJobId).catch(() => []),
           getJobAddresses(editJobId).catch(() => []),
         ]);
 
@@ -339,13 +269,10 @@ export default function MakePostJobPage() {
         const job = jobRes?.data ?? jobRes;
         const detailsData = detailsRes?.data ?? detailsRes;
         const detailsList = Array.isArray(detailsData) ? detailsData : [];
-        const specsData = specsRes?.data ?? specsRes;
         const addressesData = addressesRes?.data ?? addressesRes;
         const addressesList = Array.isArray(addressesData) ? addressesData : [];
 
         if (job) {
-          setPostingType(job.postingType || 'FREE');
-          setDurationDays(job.durationDays || 30);
           setFormData({
             title: job.title || '',
             category_id: job.categoryId || '',
@@ -357,10 +284,7 @@ export default function MakePostJobPage() {
             application_deadline: job.applicationDeadline || '',
             status: job.status || 'open',
           });
-        }
-
-        if (Array.isArray(specsData) && specsData.length > 0) {
-          setSelectedSpecIds(specsData.map((s) => s.id));
+          setRequiredSkills(Array.isArray(job.requiredSkills) ? job.requiredSkills : []);
         }
 
         if (addressesList.length > 0) {
@@ -407,45 +331,6 @@ export default function MakePostJobPage() {
       active = false;
     };
   }, [editJobId]);
-
-  // Toggle hoặc xóa chuyên môn khỏi danh sách đã chọn
-  const toggleSpecialization = (specId) => {
-    setSelectedSpecIds((prev) =>
-      prev.includes(specId)
-        ? prev.filter((id) => id !== specId)
-        : [...prev, specId]
-    );
-  };
-
-  // Thêm nhanh chuyên môn mới cho danh mục đang chọn
-  const handleCreateQuickSpec = async () => {
-    const trimmed = newSpecName.trim();
-    if (!trimmed || !formData.category_id) return;
-
-    setIsCreatingSpec(true);
-    try {
-      const created = await jobSpecializationApi.createSpecialization({
-        jobCategoryId: formData.category_id,
-        name: trimmed,
-      });
-      setSpecializations((prev) => [...prev, created]);
-      setSelectedSpecIds((prev) => [...prev, created.id]);
-      setNewSpecName('');
-      setShowQuickAddSpec(false);
-      showToast(`Đã thêm và chọn chuyên môn "${trimmed}"!`);
-    } catch (err) {
-      console.warn('Lỗi khi thêm chuyên môn:', err);
-      let errMsg = 'Không thể thêm chuyên môn.';
-      if (err.message?.includes('409') || err.message?.toLowerCase().includes('tồn tại')) {
-        errMsg = 'Chuyên môn này đã có trong danh mục.';
-      } else if (err.message) {
-        errMsg = err.message;
-      }
-      showToast(errMsg);
-    } finally {
-      setIsCreatingSpec(false);
-    }
-  };
 
   // Quản lý địa chỉ làm việc (bảng job_address)
   const addAddressItem = () => {
@@ -636,10 +521,11 @@ export default function MakePostJobPage() {
         salaryMin: minSalary,
         salaryMax: maxSalary,
         status: 'draft',
-        postingType: postingType,
-        durationDays: postingType === 'PAID' ? durationDays : null,
+        postingType: 'FREE',
+        durationDays: null,
         submitForReview: submitForReview,
         addresses: validAddresses,
+        requiredSkills: requiredSkills,
       };
 
       const currentUserRole = typeof window !== 'undefined'
@@ -678,13 +564,6 @@ export default function MakePostJobPage() {
         await syncJobAddresses(targetJobId, validAddresses);
       } catch (addrErr) {
         console.warn('Lỗi cập nhật địa chỉ tin tuyển dụng:', addrErr);
-      }
-
-      // Lưu danh sách chuyên môn liên kết với tin tuyển dụng (bảng job_post_specializations)
-      try {
-        await updateJobPostSpecializations(targetJobId, selectedSpecIds);
-      } catch (specErr) {
-        console.warn('Lỗi cập nhật chuyên môn tin tuyển dụng:', specErr);
       }
 
       // Xóa các mục chi tiết đã bị xóa trong danh sách (khi chỉnh sửa)
@@ -769,11 +648,6 @@ export default function MakePostJobPage() {
     );
   }
 
-  // Tên danh mục đang chọn để hiển thị gợi ý
-  const selectedCategoryObj = categories.find(
-    (c) => Number(c.id) === Number(formData.category_id)
-  );
-
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
       {/* Toast Alert */}
@@ -812,30 +686,28 @@ export default function MakePostJobPage() {
       )}
 
       {/* Header */}
-      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-1">
-              <Link to="/recruiter/jobs" className="hover:text-[#005c55] flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm">arrow_back</span>
-                Quản lý tin đăng
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-1.5">
+              <Link to="/recruiter/jobs" className="hover:text-[#005c55] inline-flex items-center gap-1 transition-colors">
+                <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+                <span>Quản lý tin đăng</span>
               </Link>
               <span>/</span>
-              <span>{isEditing ? `Sửa tin #${editJobId}` : 'Tạo tin mới'}</span>
+              <span className="text-slate-700">{isEditing ? `Sửa tin #${editJobId}` : 'Tạo tin mới'}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
               {isEditing ? 'Chỉnh sửa tin tuyển dụng' : 'Đăng tin tuyển dụng mới'}
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Điền thông tin vị trí công việc, ngành nghề và các chuyên môn trực thuộc để thu hút ứng viên tiềm năng.
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Hoàn thiện thông tin vị trí, kỹ năng yêu cầu và mô tả công việc để thu hút ứng viên phù hợp.
             </p>
           </div>
 
           {recruiterInfo?.companyName && (
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
-              <span className="material-symbols-outlined text-[#005c55] text-[16px]">
-                apartment
-              </span>
+            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-xs font-bold text-[#005c55] shrink-0">
+              <span className="material-symbols-outlined text-[18px]">apartment</span>
               <span>{recruiterInfo.companyName}</span>
             </div>
           )}
@@ -844,185 +716,33 @@ export default function MakePostJobPage() {
 
       {/* Thông báo lỗi Form nếu có */}
       {formError && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
-          <span className="material-symbols-outlined text-[18px]">error</span>
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-semibold flex items-center gap-2.5">
+          <span className="material-symbols-outlined text-[20px] shrink-0">error</span>
           <span>{formError}</span>
         </div>
       )}
 
       {/* Form chính */}
-      <form onSubmit={(e) => e.preventDefault()} className="space-y-4 text-xs sm:text-sm">
-        {/* PHẦN: LỰA CHỌN GÓI ĐĂNG TIN & HẠN MỨC QUOTA */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-5 bg-[#005c55] rounded-full" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Gói đăng tin & Hạn mức tuyển dụng
+      <form onSubmit={(e) => e.preventDefault()} className="space-y-5">
+        {/* PHẦN 1: THÔNG TIN VỊ TRÍ & KỸ NĂNG */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+          <div className="flex items-center gap-3 border-b border-slate-100 pb-3.5">
+            <span className="w-7 h-7 rounded-lg bg-[#005c55]/10 text-[#005c55] flex items-center justify-center text-xs font-extrabold shrink-0">
+              1
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                Thông tin vị trí &amp; Kỹ năng
               </h2>
-            </div>
-
-            {quota && (
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>
-                  Hạn mức miễn phí: <strong>{quota.usedFreeJobs}/3 tin</strong> (Còn {quota.remainingFreeJobs} tin)
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Cards lựa chọn gói */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-            {/* Gói FREE */}
-            <div
-              onClick={() => {
-                if (quota?.remainingFreeJobs > 0 || isEditing || postingType === 'FREE') {
-                  setPostingType('FREE');
-                }
-              }}
-              className={`p-4 rounded-xl border-2 transition-all cursor-pointer relative ${
-                postingType === 'FREE'
-                  ? 'border-[#005c55] bg-emerald-50/40 shadow-xs'
-                  : (quota?.remainingFreeJobs === 0 && !isEditing)
-                  ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
-                  : 'border-slate-200 hover:border-slate-300 bg-white'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                    postingType === 'FREE' ? 'border-[#005c55]' : 'border-slate-400'
-                  }`}>
-                    {postingType === 'FREE' && <div className="w-2.5 h-2.5 bg-[#005c55] rounded-full" />}
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">Đăng tin Miễn phí (FREE)</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Dành cho doanh nghiệp tuyển dụng cơ bản</p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                  0 VNĐ
-                </span>
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-600 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-emerald-600">check</span>
-                  <span>Tối đa <strong>3 tin tuyển dụng</strong> đang hoạt động cùng lúc</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-emerald-600">check</span>
-                  <span>Đóng tin sẽ giải phóng ngay hạn mức để đăng tin khác</span>
-                </div>
-                {quota?.remainingFreeJobs === 0 && !isEditing && (
-                  <p className="text-red-600 font-semibold pt-1">
-                    * Công ty đã sử dụng hết 3 tin miễn phí. Vui lòng chọn gói Trả phí bên cạnh.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Gói PAID */}
-            <div
-              onClick={() => setPostingType('PAID')}
-              className={`p-4 rounded-xl border-2 transition-all cursor-pointer relative ${
-                postingType === 'PAID'
-                  ? 'border-blue-600 bg-blue-50/40 shadow-xs'
-                  : 'border-slate-200 hover:border-slate-300 bg-white'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                    postingType === 'PAID' ? 'border-blue-600' : 'border-slate-400'
-                  }`}>
-                    {postingType === 'PAID' && <div className="w-2.5 h-2.5 bg-blue-600 rounded-full" />}
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">Đăng tin Trả phí (PAID)</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Không giới hạn số lượng tin, chủ động thời hạn</p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
-                  1.000đ / ngày
-                </span>
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-600 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-blue-600">check</span>
-                  <span>Tùy chọn thời hạn hiển thị từ <strong>3 đến 90 ngày</strong></span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-blue-600">check</span>
-                  <span>Admin duyệt trước, thanh toán VNPay sau để kích hoạt</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Cấu hình số ngày và tạm tính chi phí khi chọn PAID */}
-          {postingType === 'PAID' && (
-            <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-3 animate-fade-in">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <label className="font-bold text-slate-800 text-xs sm:text-sm">
-                  Chọn số ngày hiển thị tin tuyển dụng (3 - 90 ngày):
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="3"
-                    max="90"
-                    value={durationDays}
-                    onChange={(e) => setDurationDays(Math.max(3, Math.min(90, parseInt(e.target.value) || 3)))}
-                    className="w-20 px-3 py-1.5 text-center text-sm font-bold bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <span className="text-xs font-semibold text-slate-600">ngày</span>
-                  <div className="flex gap-1 ml-2">
-                    {[7, 15, 30, 60].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setDurationDays(d)}
-                        className={`px-2 py-1 text-[11px] font-semibold rounded border transition-colors ${
-                          durationDays === d
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {d}n
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-blue-200/80 flex items-center justify-between text-xs sm:text-sm">
-                <span className="text-slate-600">Tạm tính phí đăng tin:</span>
-                <span className="font-extrabold text-blue-700 text-base">
-                  {(durationDays * 1000).toLocaleString('vi-VN')} VNĐ
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 italic">
-                * Quý khách chưa cần thanh toán ngay bây giờ. Đơn hàng sẽ được tạo sau khi Quản trị viên phê duyệt nội dung tin.
+              <p className="text-xs text-slate-500">
+                Tiêu đề, ngành nghề và các kỹ năng chuyên môn ứng viên cần có.
               </p>
             </div>
-          )}
-        </div>
-
-        {/* PHẦN 1: THÔNG TIN CHUNG BÀI ĐĂNG (Bảng: job_posts) */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-            <span className="w-2 h-5 bg-[#005c55] rounded-full" />
-            <h2 className="text-sm font-bold text-slate-900">
-              1. Thông tin vị trí tuyển dụng
-            </h2>
           </div>
 
           {/* Tiêu đề tin */}
           <div>
-            <label className="font-bold text-[#131b2e] block mb-1.5">
+            <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
               Tiêu đề tin tuyển dụng <span className="text-[#ba1a1a]">*</span>
             </label>
             <input
@@ -1031,178 +751,74 @@ export default function MakePostJobPage() {
               placeholder="VD: Tuyển Lập Trình Viên Backend (Java / Spring Boot)..."
               value={formData.title}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none font-semibold text-[#131b2e] border border-transparent focus:border-[#005c55] focus:bg-white transition-colors"
+              className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none font-semibold text-sm text-slate-900 border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 transition-all"
             />
           </div>
 
-          {/* ── BỘ ĐÔI DROPDOWN: NGÀNH NGHỀ & CHUYÊN MÔN CHI TIẾT ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Dropdown 1: Ngành nghề / Danh mục từ API */}
-            <div>
-              <label className="font-bold text-[#131b2e] block mb-1.5 flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[#005c55] text-[18px]">
-                  category
-                </span>
-                <span>Ngành nghề / Danh mục</span> <span className="text-[#ba1a1a]">*</span>
-              </label>
-              <select
-                value={formData.category_id}
-                onChange={(e) => {
-                  const newCatId = Number(e.target.value);
-                  setFormData({ ...formData, category_id: newCatId });
-                  // Đổi ngành nghề -> reset chuyên môn đã chọn
-                  setSelectedSpecIds([]);
-                  setShowQuickAddSpec(false);
-                }}
-                disabled={loadingCategories || categories.length === 0}
-                className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold cursor-pointer transition-colors"
-              >
-                {loadingCategories ? (
-                  <option value="">Đang tải danh mục nghề nghiệp...</option>
-                ) : categories.length === 0 ? (
-                  <option value="">Chưa có dữ liệu danh mục</option>
-                ) : (
-                  categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))
-                )}
-              </select>
-              {categoriesError && (
-                <p className="text-[11px] text-[#ba1a1a] mt-1">{categoriesError}</p>
-              )}
-            </div>
-
-            {/* Dropdown 2: Chuyên môn / Vị trí chi tiết theo danh mục */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="font-bold text-[#131b2e] flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[#005c55] text-[18px]">
-                    school
-                  </span>
-                  <span>Chuyên môn / Vị trí chi tiết</span>
-                </label>
-                {selectedSpecIds.length > 0 && (
-                  <span className="text-[11px] font-bold text-[#005c55]">
-                    (Đã chọn {selectedSpecIds.length})
-                  </span>
-                )}
-              </div>
-
-              <select
-                value={selectedSpecIds.length === 1 ? selectedSpecIds[0] : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__add_new__') {
-                    setShowQuickAddSpec(true);
-                    return;
-                  }
-                  if (!val) {
-                    setSelectedSpecIds([]);
-                    return;
-                  }
-                  const numId = Number(val);
-                  if (selectedSpecIds.includes(numId)) {
-                    // Nếu đã chọn rồi thì không thêm trùng
-                    return;
-                  }
-                  setSelectedSpecIds((prev) => [...prev, numId]);
-                }}
-                disabled={loadingSpecializations || !formData.category_id}
-                className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold cursor-pointer transition-colors"
-              >
-                <option value="">
-                  {loadingSpecializations
-                    ? 'Đang tải danh sách chuyên môn...'
-                    : specializations.length === 0
-                    ? '-- Chưa có chuyên môn trong ngành này --'
-                    : selectedSpecIds.length === 0
-                    ? `-- Chọn chuyên môn thuộc ${selectedCategoryObj?.name || 'ngành'} --`
-                    : '-- Chọn thêm chuyên môn khác --'}
-                </option>
-                {specializations.map((spec) => (
-                  <option key={spec.id} value={spec.id}>
-                    {selectedSpecIds.includes(spec.id) ? `✓ ${spec.name} (Đã chọn)` : spec.name}
+          {/* ── DROPDOWN: NGÀNH NGHỀ / DANH MỤC ── */}
+          <div>
+            <label className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5 mb-1.5">
+              <span className="material-symbols-outlined text-[#005c55] text-[18px]">category</span>
+              <span>Ngành nghề / Danh mục</span>
+              <span className="text-[#ba1a1a]">*</span>
+            </label>
+            <select
+              value={formData.category_id}
+              onChange={(e) => {
+                const newCatId = Number(e.target.value);
+                setFormData({ ...formData, category_id: newCatId });
+              }}
+              disabled={loadingCategories || categories.length === 0}
+              className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 text-sm font-semibold text-slate-900 cursor-pointer transition-all"
+            >
+              {loadingCategories ? (
+                <option value="">Đang tải danh mục nghề nghiệp...</option>
+              ) : categories.length === 0 ? (
+                <option value="">Chưa có dữ liệu danh mục</option>
+              ) : (
+                categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
                   </option>
-                ))}
-                {formData.category_id && (
-                  <option value="__add_new__">+ Thêm chuyên môn mới vào danh mục...</option>
-                )}
-              </select>
-
-              {/* Danh sách các chuyên môn đã chọn hiển thị thành các chip gọn gàng kèm nút xóa */}
-              {selectedSpecIds.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="text-[11px] text-[#6e7977] mr-0.5">Đã chọn:</span>
-                  {selectedSpecIds.map((id) => {
-                    const spec = specializations.find((s) => s.id === id);
-                    if (!spec) return null;
-                    return (
-                      <span
-                        key={id}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#005c55] text-white text-[11px] font-semibold shadow-xs"
-                      >
-                        <span>{spec.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => toggleSpecialization(id)}
-                          className="hover:opacity-75 p-0.5 ml-0.5 cursor-pointer"
-                          title={`Bỏ chọn ${spec.name}`}
-                        >
-                          <span className="material-symbols-outlined text-[13px]">close</span>
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
+                ))
               )}
+            </select>
+            {categoriesError && (
+              <p className="text-[11px] text-[#ba1a1a] mt-1">{categoriesError}</p>
+            )}
+          </div>
 
-              {/* Form gõ nhanh chuyên môn nếu nhà tuyển dụng chọn "+ Thêm chuyên môn mới..." */}
-              {showQuickAddSpec && (
-                <div className="flex items-center gap-1.5 mt-2 p-2 bg-[#f2f3ff] rounded-xl border border-[#eaedff]">
-                  <input
-                    type="text"
-                    placeholder={`Tên chuyên môn mới (VD: ${selectedCategoryObj?.name === 'Công nghệ thông tin' ? 'AI Engineer' : 'Chuyên viên'}...)`}
-                    value={newSpecName}
-                    onChange={(e) => setNewSpecName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleCreateQuickSpec();
-                      } else if (e.key === 'Escape') {
-                        setShowQuickAddSpec(false);
-                      }
-                    }}
-                    className="flex-1 px-3 py-1.5 text-xs bg-white rounded-lg border border-[#eaedff] outline-none focus:border-[#005c55] text-[#131b2e]"
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateQuickSpec}
-                    disabled={isCreatingSpec || !newSpecName.trim()}
-                    className="px-3 py-1.5 bg-[#005c55] hover:bg-[#0f766e] text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    {isCreatingSpec ? '...' : 'Thêm'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickAddSpec(false)}
-                    className="p-1.5 text-[#6e7977] hover:text-[#131b2e]"
-                    title="Đóng"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
-                  </button>
-                </div>
-              )}
+          {/* Kỹ năng chuyên môn yêu cầu (required_skills) */}
+          <div className="pt-1 border-t border-slate-100">
+            <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
+              Kỹ năng chuyên môn yêu cầu (Required Skills)
+            </label>
+            <RequiredSkillsInput
+              value={requiredSkills}
+              onChange={setRequiredSkills}
+            />
+          </div>
+        </div>
+
+        {/* PHẦN 2: CHẾ ĐỘ, MỨC LƯƠNG & THỜI HẠN */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+          <div className="flex items-center gap-3 border-b border-slate-100 pb-3.5">
+            <span className="w-7 h-7 rounded-lg bg-[#005c55]/10 text-[#005c55] flex items-center justify-center text-xs font-extrabold shrink-0">
+              2
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                Chế độ làm việc, Mức lương &amp; Thời hạn
+              </h2>
+              <p className="text-xs text-slate-500">
+                Thiết lập chỉ tiêu tuyển dụng, yêu cầu bằng cấp, đãi ngộ và hạn nộp hồ sơ.
+              </p>
             </div>
           </div>
 
-          {/* Hàng 3: Số lượng tuyển & Yêu cầu học vấn & Hình thức làm việc */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            {/* Số lượng tuyển */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="font-bold text-[#131b2e] block mb-1.5">
+              <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
                 Số lượng tuyển <span className="text-[#ba1a1a]">*</span>
               </label>
               <input
@@ -1213,13 +829,12 @@ export default function MakePostJobPage() {
                 onChange={(e) =>
                   setFormData({ ...formData, vacancies: Math.max(1, parseInt(e.target.value) || 1) })
                 }
-                className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold transition-colors"
+                className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 text-sm font-semibold text-slate-900 transition-all"
               />
             </div>
 
-            {/* Yêu cầu học vấn */}
             <div>
-              <label className="font-bold text-[#131b2e] block mb-1.5">
+              <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
                 Yêu cầu trình độ học vấn
               </label>
               <select
@@ -1227,7 +842,7 @@ export default function MakePostJobPage() {
                 onChange={(e) =>
                   setFormData({ ...formData, education_requirement: e.target.value })
                 }
-                className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold cursor-pointer transition-colors"
+                className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 text-sm font-semibold text-slate-900 cursor-pointer transition-all"
               >
                 <option value="Đại học trở lên">Đại học trở lên</option>
                 <option value="Cao đẳng">Cao đẳng</option>
@@ -1236,15 +851,14 @@ export default function MakePostJobPage() {
               </select>
             </div>
 
-            {/* Hình thức làm việc (workingmode: onsite | remote | hybrid) */}
             <div>
-              <label className="font-bold text-[#131b2e] block mb-1.5">
+              <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
                 Hình thức làm việc <span className="text-[#ba1a1a]">*</span>
               </label>
               <select
                 value={formData.work_mode}
                 onChange={(e) => setFormData({ ...formData, work_mode: e.target.value })}
-                className="w-full p-3.5 bg-[#f2f3ff] rounded-2xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold cursor-pointer transition-colors"
+                className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 text-sm font-semibold text-slate-900 cursor-pointer transition-all"
               >
                 <option value="onsite">Tại văn phòng (Onsite)</option>
                 <option value="remote">Làm việc từ xa (Remote)</option>
@@ -1253,55 +867,37 @@ export default function MakePostJobPage() {
             </div>
           </div>
 
-          {/* Hàng 4: Mức lương & Hạn chót nộp hồ sơ */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            {/* Mức lương Min - Max */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="font-bold text-[#131b2e] block mb-1.5">
-                Mức lương (VNĐ) <span className="text-xs font-normal text-[#6e7977]">(Để trống nếu Thỏa thuận)</span>
+              <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
+                Mức lương (VNĐ) <span className="text-xs font-normal text-slate-500">(Để trống nếu Thỏa thuận)</span>
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="number"
                   step="500000"
                   min="0"
-                  placeholder="Lương Min"
+                  placeholder="Từ (VD: 15000000)"
                   value={formData.salary_min}
                   onChange={(e) => setFormData({ ...formData, salary_min: e.target.value })}
-                  className="p-3.5 bg-[#f2f3ff] rounded-xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold text-xs"
+                  className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 font-semibold text-sm text-slate-900 transition-all"
                 />
                 <input
                   type="number"
                   step="500000"
                   min="0"
-                  placeholder="Lương Max"
+                  placeholder="Đến (VD: 25000000)"
                   value={formData.salary_max}
                   onChange={(e) => setFormData({ ...formData, salary_max: e.target.value })}
-                  className="p-3.5 bg-[#f2f3ff] rounded-xl outline-none border border-transparent focus:border-[#005c55] focus:bg-white font-semibold text-xs"
+                  className="w-full h-11 px-3.5 bg-slate-50 rounded-xl outline-none border border-slate-200 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15 font-semibold text-sm text-slate-900 transition-all"
                 />
               </div>
             </div>
 
-            {/* Hạn chót nộp hồ sơ */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="font-bold text-[#131b2e] block">
-                  Hạn chót nộp hồ sơ <span className="text-[#ba1a1a]">*</span>
-                </label>
-                {postingType === 'PAID' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const d = new Date();
-                      d.setDate(d.getDate() + durationDays);
-                      setFormData((prev) => ({ ...prev, application_deadline: d.toISOString().split('T')[0] }));
-                    }}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline transition-colors"
-                  >
-                    Gợi ý theo gói trả phí (+{durationDays} ngày)
-                  </button>
-                )}
-              </div>
+              <label className="text-xs sm:text-sm font-bold text-slate-800 block mb-1.5">
+                Hạn chót nộp hồ sơ <span className="text-[#ba1a1a]">*</span>
+              </label>
               <input
                 type="date"
                 required
@@ -1311,19 +907,19 @@ export default function MakePostJobPage() {
                 onChange={(e) =>
                   setFormData({ ...formData, application_deadline: e.target.value })
                 }
-                className={`w-full p-3.5 rounded-2xl outline-none font-semibold text-xs cursor-pointer transition-colors ${
+                className={`w-full h-11 px-3.5 rounded-xl outline-none font-semibold text-sm cursor-pointer transition-all ${
                   formData.application_deadline && formData.application_deadline < todayStr
                     ? 'bg-amber-50 border-2 border-amber-400 text-amber-900 focus:bg-white'
-                    : 'bg-[#f2f3ff] border border-transparent focus:border-[#005c55] focus:bg-white'
+                    : 'bg-slate-50 border border-slate-200 text-slate-900 focus:border-[#005c55] focus:bg-white focus:ring-2 focus:ring-[#005c55]/15'
                 }`}
               />
               {formData.application_deadline && formData.application_deadline < todayStr && (
-                <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 mt-2 font-medium animate-fade-in">
+                <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 mt-2 font-medium">
                   <span className="material-symbols-outlined text-[18px] text-amber-600 shrink-0">
                     warning
                   </span>
                   <span>
-                    <strong>Cảnh báo thời gian:</strong> Ngày đã chọn (<code>{formData.application_deadline}</code>) ở trước ngày hôm nay (<code>{todayStr}</code>). Vui lòng chọn ngày từ hôm nay trở đi để tin không bị ẩn khỏi trang chủ và danh sách việc làm!
+                    <strong>Cảnh báo thời gian:</strong> Ngày đã chọn (<code>{formData.application_deadline}</code>) ở trước ngày hôm nay (<code>{todayStr}</code>). Vui lòng chọn ngày từ hôm nay trở đi!
                   </span>
                 </div>
               )}
@@ -1331,21 +927,19 @@ export default function MakePostJobPage() {
           </div>
         </div>
 
-        {/* PHẦN 2: ĐỊA CHỈ & KHU VỰC LÀM VIỆC (Bảng: job_address) */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-5 bg-[#005c55] rounded-full" />
+        {/* PHẦN 3: ĐỊA CHỈ & KHU VỰC LÀM VIỆC (Bảng: job_address) */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+            <div className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-lg bg-[#005c55]/10 text-[#005c55] flex items-center justify-center text-xs font-extrabold shrink-0">
+                3
+              </span>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[#005c55] text-[18px]">
-                    location_on
-                  </span>
-                  <span>2. Địa chỉ &amp; Khu vực làm việc</span>
-                  <span className="text-[#ba1a1a]">*</span>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Địa chỉ &amp; Khu vực làm việc <span className="text-[#ba1a1a]">*</span>
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Xác định nơi ứng viên sẽ đến làm việc. Hỗ trợ nhiều địa chỉ nếu công ty tuyển dụng cho nhiều chi nhánh.
+                <p className="text-xs text-slate-500">
+                  Xác định nơi ứng viên sẽ đến làm việc. Hỗ trợ thêm nhiều chi nhánh.
                 </p>
               </div>
             </div>
@@ -1482,17 +1076,19 @@ export default function MakePostJobPage() {
           </div>
         </div>
 
-        {/* PHẦN 3: NỘI DUNG CHI TIẾT TIN TUYỂN DỤNG (Bảng: job_details) */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-5 bg-[#006c4e] rounded-full" />
+        {/* PHẦN 4: NỘI DUNG CHI TIẾT TIN TUYỂN DỤNG (Bảng: job_details) */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+            <div className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-lg bg-[#005c55]/10 text-[#005c55] flex items-center justify-center text-xs font-extrabold shrink-0">
+                4
+              </span>
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  3. Nội dung chi tiết tin tuyển dụng
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Nội dung chi tiết tin tuyển dụng
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Tạo các mục: Mô tả công việc, Yêu cầu ứng viên, Quyền lợi... để ứng viên nắm rõ công việc.
+                <p className="text-xs text-slate-500">
+                  Tạo các mục: Mô tả công việc, Yêu cầu ứng viên, Quyền lợi...
                 </p>
               </div>
             </div>
@@ -1500,7 +1096,7 @@ export default function MakePostJobPage() {
             <button
               type="button"
               onClick={addJobDetail}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-xs font-bold text-[#005c55] transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-[#005c55] transition-colors shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">add_circle</span>
               <span>Thêm mục nội dung</span>
@@ -1511,10 +1107,10 @@ export default function MakePostJobPage() {
             {jobDetails.map((detail, idx) => (
               <div
                 key={detail.id ?? idx}
-                className="p-5 bg-[#faf8ff] rounded-2xl border border-[#eaedff] space-y-3"
+                className="p-5 bg-slate-50/70 rounded-2xl border border-slate-200/80 space-y-3"
               >
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 flex-1">
+                  <div className="flex items-center gap-2.5 flex-1">
                     <span className="w-6 h-6 rounded-lg bg-[#005c55]/10 text-[#005c55] flex items-center justify-center text-xs font-bold shrink-0">
                       {idx + 1}
                     </span>
@@ -1524,7 +1120,7 @@ export default function MakePostJobPage() {
                       value={detail.title}
                       onChange={(e) => updateJobDetailItem(idx, 'title', e.target.value)}
                       placeholder="Tiêu đề mục chi tiết (VD: Mô tả công việc, Yêu cầu ứng viên, Quyền lợi...)"
-                      className="w-full p-2.5 bg-white font-bold text-xs sm:text-sm text-[#131b2e] rounded-xl border border-[#eaedff] outline-none focus:border-[#005c55] transition-colors"
+                      className="w-full h-10 px-3.5 bg-white font-bold text-sm text-slate-900 rounded-xl border border-slate-200 outline-none focus:border-[#005c55] focus:ring-2 focus:ring-[#005c55]/15 transition-all"
                     />
                   </div>
 
@@ -1532,7 +1128,7 @@ export default function MakePostJobPage() {
                     <button
                       type="button"
                       onClick={() => removeJobDetail(idx)}
-                      className="p-2 text-[#6e7977] hover:text-[#ba1a1a] hover:bg-[#ffdad6]/60 rounded-xl transition-colors shrink-0"
+                      className="p-2 text-slate-400 hover:text-[#ba1a1a] hover:bg-red-50 rounded-xl transition-colors shrink-0 cursor-pointer"
                       title="Xóa mục này"
                     >
                       <span className="material-symbols-outlined text-[20px]">delete</span>
@@ -1551,50 +1147,52 @@ export default function MakePostJobPage() {
         </div>
 
         {/* Action Controls: Phân biệt rõ Lưu nháp vs Đăng tin */}
-        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-2">
-          {/* Nút Hủy */}
-          <button
-            type="button"
-            onClick={() => navigate('/recruiter/jobs')}
-            disabled={isSubmitting}
-            className="px-6 py-3 rounded-2xl bg-[#eaedff] hover:bg-[#dae2fd] text-[#131b2e] font-bold text-xs sm:text-sm transition-colors text-center disabled:opacity-50"
-          >
-            Hủy bỏ
-          </button>
+        <div className="bg-white p-4 sm:px-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-500 italic">
+              * Tin tuyển dụng sẽ được AI quét kiểm duyệt và chuyển Admin phê duyệt trước khi hiển thị công khai.
+            </p>
 
-          {/* Nút Lưu bản nháp (draft) */}
-          <button
-            type="button"
-            onClick={() => handleSave('draft')}
-            disabled={isSubmitting || noCompanyWarning}
-            className="px-6 py-3 rounded-2xl bg-white border-2 border-[#005c55] text-[#005c55] hover:bg-[#f2f3ff] font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-          >
-            <span className="material-symbols-outlined text-[18px]">draft</span>
-            <span>{isSubmitting ? 'Đang lưu...' : 'Lưu bản nháp'}</span>
-          </button>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigate('/recruiter/jobs')}
+                disabled={isSubmitting}
+                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition-colors text-center disabled:opacity-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
 
-          {/* Nút Đăng tin tuyển dụng (Gửi duyệt) */}
-          <button
-            type="button"
-            onClick={() => handleSave('open')}
-            disabled={isSubmitting || noCompanyWarning}
-            className="px-8 py-3 rounded-2xl bg-[#005c55] hover:bg-[#007952] text-white font-bold text-xs sm:text-sm shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[.98]"
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              {isEditing ? 'save' : 'send'}
-            </span>
-            <span>
-              {isSubmitting
-                ? 'Đang kiểm duyệt AI & lưu...'
-                : isEditing
-                ? 'Cập nhật & Gửi duyệt'
-                : 'Đăng tin (Gửi duyệt)'}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleSave('draft')}
+                disabled={isSubmitting || noCompanyWarning}
+                className="px-5 py-2.5 rounded-xl bg-white border border-[#005c55] text-[#005c55] hover:bg-emerald-50 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">draft</span>
+                <span>{isSubmitting ? 'Đang lưu...' : 'Lưu bản nháp'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSave('open')}
+                disabled={isSubmitting || noCompanyWarning}
+                className="px-6 py-2.5 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white font-bold text-xs sm:text-sm shadow-md shadow-[#005c55]/20 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[.98] cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {isEditing ? 'save' : 'send'}
+                </span>
+                <span>
+                  {isSubmitting
+                    ? 'Đang kiểm duyệt AI & lưu...'
+                    : isEditing
+                    ? 'Cập nhật & Gửi duyệt'
+                    : 'Đăng tin (Gửi duyệt)'}
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
-        <p className="text-[11px] text-[#6e7977] text-right mt-2 italic">
-          * Mọi tin tuyển dụng khi đăng sẽ được AI quét kiểm duyệt và chuyển đến Quản trị viên phê duyệt trước khi hiển thị công khai.
-        </p>
       </form>
     </div>
   );

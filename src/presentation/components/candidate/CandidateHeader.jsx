@@ -11,17 +11,6 @@ import { jobCategoryApi } from '../../../infrastructure/api/jobCategoryApi';
 import { USER } from '../../../config/storageKeys';
 import { ROLES } from '../../../domain/constants/roles';
 
-const DEFAULT_JOB_CATEGORIES = [
-  { id: 1, name: 'Công nghệ thông tin / Phần mềm', icon: 'fa-laptop-code', count: '1.500+ việc làm' },
-  { id: 2, name: 'Marketing / Truyền thông', icon: 'fa-bullhorn', count: '850+ việc làm' },
-  { id: 3, name: 'Kinh doanh / Bán hàng', icon: 'fa-store', count: '1.200+ việc làm' },
-  { id: 4, name: 'Tài chính / Kế toán / Kiểm toán', icon: 'fa-chart-pie', count: '640+ việc làm' },
-  { id: 5, name: 'Hành chính / Nhân sự', icon: 'fa-users-gear', count: '520+ việc làm' },
-  { id: 6, name: 'Thiết kế / Sáng tạo / UI-UX', icon: 'fa-palette', count: '430+ việc làm' },
-  { id: 7, name: 'Chăm sóc khách hàng / Telesales', icon: 'fa-headset', count: '760+ việc làm' },
-  { id: 8, name: 'Ngân hàng / Bảo hiểm', icon: 'fa-landmark', count: '390+ việc làm' },
-];
-
 const getCategoryIconName = (name = '') => {
   const lower = name.toLowerCase();
   if (lower.includes('thông tin') || lower.includes('software') || lower.includes('it') || lower.includes('phần mềm') || lower.includes('developer')) {
@@ -42,6 +31,12 @@ const getCategoryIconName = (name = '') => {
   if (lower.includes('nhân sự') || lower.includes('hành chính') || lower.includes('hr')) {
     return 'fa-users-gear';
   }
+  if (lower.includes('xây dựng') || lower.includes('kỹ sư')) {
+    return 'fa-helmet-safety';
+  }
+  if (lower.includes('bất động sản')) {
+    return 'fa-building';
+  }
   if (lower.includes('chăm sóc') || lower.includes('cskh') || lower.includes('telesale')) {
     return 'fa-headset';
   }
@@ -60,7 +55,7 @@ export default function CandidateHeader() {
   const [currentUser, setCurrentUser] = useState(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const [jobCategories, setJobCategories] = useState(DEFAULT_JOB_CATEGORIES);
+  const [jobCategories, setJobCategories] = useState([]);
   const [isJobDropdownOpen, setIsJobDropdownOpen] = useState(false);
   const jobDropdownTimeoutRef = useRef(null);
 
@@ -171,7 +166,7 @@ export default function CandidateHeader() {
   };
 
 
-  // Job categories for the dropdown (aligned with categoriesData in HomePage)
+  // Job categories for the dropdown
   useEffect(() => {
     let isMounted = true;
     const fetchJobCategories = async () => {
@@ -182,17 +177,16 @@ export default function CandidateHeader() {
             const enriched = categories.map((c) => ({
               ...c,
               icon: c.icon || getCategoryIconName(c.name),
-              count: c.count || 'Việc làm mở',
             }));
             setJobCategories(enriched);
           } else {
-            setJobCategories(DEFAULT_JOB_CATEGORIES);
+            setJobCategories([]);
           }
         }
       } catch (error) {
-        console.warn('Không thể tải danh mục nghề nghiệp, dùng danh mục mặc định:', error);
+        console.warn('Không thể tải danh mục nghề nghiệp:', error);
         if (isMounted) {
-          setJobCategories(DEFAULT_JOB_CATEGORIES);
+          setJobCategories([]);
         }
       }
     };
@@ -350,24 +344,30 @@ export default function CandidateHeader() {
                               </Link>
                             </div>
                             <div className="space-y-0.5 max-h-[300px] overflow-y-auto pr-1">
-                              {jobCategories.slice(0, 8).map((cat) => (
-                                <Link
-                                  key={cat.id}
-                                  to={`/jobs?category=${encodeURIComponent(cat.id)}`}
-                                  onClick={() => setIsJobDropdownOpen(false)}
-                                  className="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[#f2f3ff] text-[#131b2e] hover:text-[#005c55] transition-colors group text-xs"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="w-6 h-6 rounded-lg bg-[#e6f7f5] text-[#005c55] flex items-center justify-center shrink-0 text-xs group-hover:bg-[#005c55] group-hover:text-white transition-colors">
-                                      <i className={`fa-solid ${cat.icon || 'fa-briefcase'} text-[11px]`}></i>
-                                    </span>
-                                    <span className="font-semibold truncate">{cat.name}</span>
-                                  </div>
-                                  <span className="text-[10px] text-[#6e7977] shrink-0 font-medium ml-2">
-                                    {cat.count || 'Việc làm'}
-                                  </span>
-                                </Link>
-                              ))}
+                              {jobCategories.length === 0 ? (
+                                <p className="text-xs text-[#6e7977] px-2.5 py-3">Chưa có danh mục ngành nghề.</p>
+                              ) : (
+                                jobCategories.map((cat) => (
+                                  <Link
+                                    key={cat.id}
+                                    to={`/jobs?category=${encodeURIComponent(cat.id)}`}
+                                    onClick={() => setIsJobDropdownOpen(false)}
+                                    className="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[#f2f3ff] text-[#131b2e] hover:text-[#005c55] transition-colors group text-xs"
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <span className="w-6 h-6 rounded-lg bg-[#e6f7f5] text-[#005c55] flex items-center justify-center shrink-0 text-xs group-hover:bg-[#005c55] group-hover:text-white transition-colors">
+                                        <i className={`fa-solid ${cat.icon || 'fa-briefcase'} text-[11px]`}></i>
+                                      </span>
+                                      <span className="font-semibold truncate">{cat.name}</span>
+                                    </div>
+                                    {cat.count && (
+                                      <span className="text-[10px] text-[#6e7977] shrink-0 font-medium ml-2">
+                                        {cat.count}
+                                      </span>
+                                    )}
+                                  </Link>
+                                ))
+                              )}
                             </div>
                           </div>
                         </div>
@@ -969,9 +969,9 @@ export default function CandidateHeader() {
                   >
                     • Việc làm đã ứng tuyển
                   </Link>
-                  <div className="pt-1 border-t border-[#eaedff]/60">
+                  <div className="pt-1 border-t border-[#eaedff]/60 max-h-56 overflow-y-auto">
                     <p className="text-[10px] uppercase font-bold text-[#6e7977] px-2 py-0.5">Ngành nổi bật</p>
-                    {jobCategories.slice(0, 4).map((cat) => (
+                    {jobCategories.map((cat) => (
                       <Link
                         key={cat.id}
                         to={`/jobs?category=${encodeURIComponent(cat.id)}`}

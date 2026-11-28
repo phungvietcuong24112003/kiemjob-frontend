@@ -25,22 +25,28 @@ class WebSocketService {
   }
 
   getWsUrl() {
-    if (WS_URL) {
-      return WS_URL;
+    if (typeof window !== 'undefined') {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+      // 1. Khi truy cập từ thiết bị khác trong mạng LAN (điện thoại: hostname !== 'localhost' và !== '127.0.0.1')
+      if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        // Nếu WS_URL có cấu hình chứa localhost, tự động thay localhost bằng IP thực tế của máy chủ
+        if (WS_URL && WS_URL.includes('localhost')) {
+          return WS_URL.replace('localhost', window.location.hostname);
+        }
+        // Kết nối qua Vite proxy /ws cùng origin (giữ nguyên Cookie HttpOnly trên điện thoại)
+        return `${protocol}//${window.location.host}/ws`;
+      }
+
+      // 2. Khi chạy trên localhost
+      if (WS_URL) {
+        return WS_URL;
+      }
+
+      return `${protocol}//${window.location.host}/ws`;
     }
 
-    const protocol =
-      typeof window !== 'undefined' &&
-      window.location.protocol === 'https:'
-        ? 'wss:'
-        : 'ws:';
-
-    const host =
-      typeof window !== 'undefined'
-        ? window.location.host
-        : 'localhost:5173';
-
-    return `${protocol}//${host}/ws`;
+    return WS_URL || 'ws://localhost:8080/ws';
   }
 
   connect() {
@@ -82,8 +88,11 @@ class WebSocketService {
         finish(null);
       }, 7000);
 
+      const wsUrl = this.getWsUrl();
+      console.log('[WebSocketService] Đang kết nối STOMP broker tới:', wsUrl);
+
       const client = new Client({
-        brokerURL: this.getWsUrl(),
+        brokerURL: wsUrl,
         reconnectDelay: 5000,
         heartbeatIncoming: 10000,
         heartbeatOutgoing: 10000,
@@ -185,6 +194,21 @@ class WebSocketService {
     return this.subscribeToTopic(
       '/user/queue/notifications',
       onNotificationReceived
+    );
+  }
+
+  /**
+   * Đăng ký nhận sự kiện cuộc gọi video 1-1.
+   * Backend gửi đến: /user/queue/calls
+   */
+  subscribeToCallEvents(onCallEvent) {
+    if (typeof onCallEvent !== 'function') {
+      return () => {};
+    }
+
+    return this.subscribeToTopic(
+      '/user/queue/calls',
+      onCallEvent
     );
   }
 
@@ -339,7 +363,8 @@ class WebSocketService {
     });
 
     this.stompSubscriptions.clear();
-    this.topicListeners.clear();
+    // Giữ lại this.topicListeners để khi reconnect hoặc login lại,
+    // resubscribeAllTopics() có thể đăng ký lại đầy đủ các kênh cho các component đang mount.
 
     try {
       this.client.deactivate();

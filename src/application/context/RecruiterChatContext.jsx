@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { conversationApi } from '../../infrastructure/api/conversationApi';
 import { webSocketService } from '../../infrastructure/websocket/WebSocketService';
 import { hasAuthCookie } from '../../infrastructure/utils/cookieUtils';
@@ -8,6 +8,8 @@ import {
   getNotificationPermission,
   showChatNotification,
   handleEnableNotifications,
+  playNotificationSound,
+  flashTabTitle,
 } from '../../infrastructure/utils/notificationUtils';
 
 const RecruiterChatContext = createContext(null);
@@ -45,7 +47,15 @@ export function formatChatTime(time) {
 }
 
 export function RecruiterChatProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => {
+    if (!hasAuthCookie()) return null;
+    try {
+      const stored = localStorage.getItem(USER);
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
   const [conversations, setConversations] = useState([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState(null);
@@ -57,6 +67,20 @@ export function RecruiterChatProvider({ children }) {
   const [notificationPermission, setNotificationPermission] = useState(() =>
     getNotificationPermission()
   );
+  const [activeChatToast, setActiveChatToast] = useState(null);
+
+  const dismissChatToast = useCallback(() => {
+    setActiveChatToast(null);
+  }, []);
+
+  // Tự động tắt popup thông báo tin nhắn mới sau 6 giây
+  useEffect(() => {
+    if (!activeChatToast) return;
+    const timer = setTimeout(() => {
+      setActiveChatToast(null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [activeChatToast]);
 
   const enableNotifications = useCallback(async () => {
     return handleEnableNotifications(setNotificationPermission);
@@ -125,7 +149,17 @@ export function RecruiterChatProvider({ children }) {
     try {
       const res = await conversationApi.getConversations();
       if (Array.isArray(res)) {
-        setConversations(res);
+        setConversations((prev) => {
+          // Bảo lưu unreadCount đang có trong state khi gộp danh sách mới
+          return res.map((conv) => {
+            const existing = prev.find((p) => String(p.id) === String(conv.id));
+            const existingUnread = existing?.unreadCount || 0;
+            return {
+              ...conv,
+              unreadCount: Math.max(conv.unreadCount || 0, existingUnread),
+            };
+          });
+        });
       } else {
         setConversations([]);
       }
@@ -148,7 +182,147 @@ export function RecruiterChatProvider({ children }) {
   }, [isLoggedIn, fetchConversations]);
 
 
-  // Nhận thông báo tin nhắn mới cho tài khoản Recruiter
+  // Refs để lưu trữ trạng thái mới nhất cho WebSocket listener mà không gây re-subscribe liên tục
+  const conversationsRef = useRef(conversations);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  const activeConversationIdRef = useRef(activeConversationId);
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  const isChatOpenRef = useRef(isChatOpen);
+  useEffect(() => {
+    isChatOpenRef.current = isChatOpen;
+  }, [isChatOpen]);
+
+  const isMinimizedRef = useRef(isMinimized);
+  useEffect(() => {
+    isMinimizedRef.current = isMinimized;
+  }, [isMinimized]);
+
+  // Cache ID các tin nhắn đã kích hoạt thông báo (tránh lặp lại khi nhận từ nhiều kênh WS)
+  const processedMessageIdsRef = useRef(new Set());
+
+  // Xử lý thông báo tin nhắn đến (chuông, popup toast, nhấp nháy tab, desktop notification)
+  const handleIncomingMessageNotification = useCallback((newMsg) => {
+    if (!newMsg?.conversationId || !newMsg?.id) {
+      return;
+    }
+
+    // 1. Không hiển thị thông báo cho tin nhắn do chính nhà tuyển dụng gửi
+    const senderType = String(newMsg.senderType || '').toLowerCase();
+    if (senderType === 'recruiter' || senderType === 'role_recruiter') {
+      return;
+    }
+
+    // 2. Khử trùng lặp: nếu ID tin nhắn này đã được xử lý thông báo trong phiên thì bỏ qua
+    if (processedMessageIdsRef.current.has(newMsg.id)) {
+      return;
+    }
+    processedMessageIdsRef.current.add(newMsg.id);
+    if (processedMessageIdsRef.current.size > 200) {
+      const first = processedMessageIdsRef.current.values().next().value;
+      processedMessageIdsRef.current.delete(first);
+    }
+
+    const conversationId = newMsg.conversationId;
+
+    // Tìm thông tin người gửi trong danh sách hội thoại
+    const conversation = conversationsRef.current.find(
+      (c) => String(c.id) === String(conversationId)
+    );
+
+    const isCurrentActive =
+      isChatOpenRef.current &&
+      !isMinimizedRef.current &&
+      String(activeConversationIdRef.current) === String(conversationId);
+
+    // Cập nhật danh sách hội thoại và số tin chưa đọc
+    setConversations((prev) => {
+      const exists = prev.some((c) => String(c.id) === String(conversationId));
+      if (!exists) {
+        const optimisticConv = {
+          id: conversationId,
+          candidateName: newMsg.senderName || 'Ứng viên',
+          candidateAvatar: newMsg.senderAvatar || null,
+          lastMessage: newMsg.content,
+          lastMessageTime: newMsg.createdAt || new Date().toISOString(),
+          unreadCount: isCurrentActive ? 0 : 1,
+        };
+        fetchConversations();
+        return [optimisticConv, ...prev];
+      }
+
+      return prev.map((c) => {
+        if (String(c.id) !== String(conversationId)) {
+          return c;
+        }
+
+        return {
+          ...c,
+          lastMessage: newMsg.content,
+          lastMessageTime: newMsg.createdAt || new Date().toISOString(),
+          unreadCount: isCurrentActive
+            ? 0
+            : (c.unreadCount || 0) + 1,
+        };
+      });
+    });
+
+    const senderName =
+      newMsg.senderName ||
+      conversation?.candidateName ||
+      'Ứng viên';
+
+    const senderAvatar =
+      newMsg.senderAvatar ||
+      conversation?.candidateAvatar ||
+      null;
+
+    // 1. Luôn luôn phát âm thanh chuông khi có tin nhắn từ đối phương
+    playNotificationSound();
+
+    // 2. Nhấp nháy tiêu đề tab nếu người dùng đang ở tab/cửa sổ khác
+    if (typeof document !== 'undefined' && (document.hidden || !document.hasFocus())) {
+      flashTabTitle(senderName);
+    }
+
+    // 3. Kích hoạt In-App Toast thông báo nổi trên màn hình (luôn xuất hiện để phản hồi rõ ràng)
+    setActiveChatToast({
+      id: newMsg.id,
+      conversationId,
+      senderName,
+      senderAvatar,
+      content: newMsg.content,
+      createdAt: newMsg.createdAt,
+    });
+
+    // 4. Hiển thị thông báo màn hình OS (Desktop Notification nếu đã cấp quyền)
+    showChatNotification({
+      title: 'KiemJob - Tin nhắn mới',
+      senderName,
+      content: newMsg.content,
+      conversationId,
+      onClick: () => {
+        setActiveConversationId(conversationId);
+        setIsChatOpen(true);
+        setIsMinimized(false);
+
+        setConversations((prev) =>
+          prev.map((c) =>
+            String(c.id) === String(conversationId)
+              ? { ...c, unreadCount: 0 }
+              : c
+          )
+        );
+      },
+    });
+  }, [fetchConversations]);
+
+  // Nhận thông báo tin nhắn mới cho tài khoản Recruiter qua /user/queue/messages
   useEffect(() => {
     const role = String(currentUser?.role || '')
       .toLowerCase()
@@ -167,102 +341,7 @@ export function RecruiterChatProvider({ children }) {
     const unsubscribe = webSocketService.subscribeToUserMessages(
       (newMsg) => {
         console.log('[RecruiterChatContext] Nhận tin nhắn từ /user/queue/messages:', newMsg);
-        if (!newMsg?.conversationId || !newMsg?.id) {
-          return;
-        }
-
-        // Không hiển thị thông báo cho tin nhắn do chính nhà tuyển dụng gửi
-        if (newMsg.senderType && String(newMsg.senderType).toLowerCase() === 'recruiter') {
-          return;
-        }
-
-        const conversationId = newMsg.conversationId;
-
-        // Tìm thông tin người gửi trong danh sách hội thoại
-        const conversation = conversations.find(
-          (c) => String(c.id) === String(conversationId)
-        );
-
-        // Kiểm tra người dùng có đang trực tiếp xem và focus vào cuộc trò chuyện này không
-        const isViewingConversation =
-          document.visibilityState === 'visible' &&
-          document.hasFocus() &&
-          isChatOpen &&
-          !isMinimized &&
-          String(activeConversationId) === String(conversationId);
-
-        console.log('[RecruiterChatContext] isViewingConversation:', isViewingConversation, {
-          activeConversationId,
-          incomingConversationId: conversationId,
-          isChatOpen,
-          isMinimized,
-          hasFocus: document.hasFocus()
-        });
-
-        // Nếu chưa có hội thoại trong danh sách thì tải lại và phát thông báo desktop
-        if (!conversation) {
-          fetchConversations();
-          if (!isViewingConversation) {
-            showChatNotification({
-              title: 'KiemJob - Tin nhắn mới',
-              senderName: 'Ứng viên',
-              content: newMsg.content,
-              conversationId,
-              onClick: () => {
-                setActiveConversationId(conversationId);
-                setIsChatOpen(true);
-                setIsMinimized(false);
-              },
-            });
-          }
-          return;
-        }
-
-        // Cập nhật danh sách hội thoại và số tin chưa đọc
-        setConversations((prev) =>
-          prev.map((c) => {
-            if (String(c.id) !== String(conversationId)) {
-              return c;
-            }
-
-            return {
-              ...c,
-              lastMessage: newMsg.content,
-              lastMessageTime: newMsg.createdAt,
-              unreadCount: isViewingConversation
-                ? 0
-                : (c.unreadCount || 0) + 1,
-            };
-          })
-        );
-
-        // Không hiện thông báo nếu đang xem đúng cuộc trò chuyện
-        if (isViewingConversation) {
-          return;
-        }
-
-        const senderName = conversation.candidateName || 'Ứng viên';
-
-        // Hiển thị thông báo màn hình nếu không trực tiếp xem cuộc hội thoại
-        showChatNotification({
-          title: 'KiemJob - Tin nhắn mới',
-          senderName,
-          content: newMsg.content,
-          conversationId,
-          onClick: () => {
-            setActiveConversationId(conversationId);
-            setIsChatOpen(true);
-            setIsMinimized(false);
-
-            setConversations((prev) =>
-              prev.map((c) =>
-                String(c.id) === String(conversationId)
-                  ? { ...c, unreadCount: 0 }
-                  : c
-              )
-            );
-          },
-        });
+        handleIncomingMessageNotification(newMsg);
       }
     );
 
@@ -273,11 +352,7 @@ export function RecruiterChatProvider({ children }) {
     isLoggedIn,
     currentUser?.email,
     currentUser?.role,
-    conversations,
-    activeConversationId,
-    isChatOpen,
-    isMinimized,
-    fetchConversations,
+    handleIncomingMessageNotification,
   ]);
 
 
@@ -296,6 +371,7 @@ export function RecruiterChatProvider({ children }) {
     const removeListener = webSocketService.addListener((event) => {
       if (event === 'connected') {
         setWsConnected(true);
+        fetchConversations();
       } else if (event === 'disconnected' || event === 'error') {
         setWsConnected(false);
       }
@@ -343,6 +419,9 @@ export function RecruiterChatProvider({ children }) {
     // Subscribe WebSocket cho cuộc hội thoại đang chọn
     const unsubscribe = webSocketService.subscribeToConversation(activeConversationId, (newMsg) => {
       if (!isMounted || !newMsg) return;
+
+      // Xử lý thông báo (chuông, toast, cập nhật snippet hội thoại nếu chưa xử lý)
+      handleIncomingMessageNotification(newMsg);
 
       setMessages((prev) => {
         // 1. Nếu tin nhắn này đã tồn tại trong danh sách thì bỏ qua để tránh trùng
@@ -392,7 +471,7 @@ export function RecruiterChatProvider({ children }) {
       // Cập nhật tóm tắt tin nhắn trong danh sách hội thoại
       setConversations((prev) =>
         prev.map((c) =>
-          c.id === activeConversationId
+          String(c.id) === String(activeConversationId)
             ? { ...c, lastMessage: newMsg.content, lastMessageTime: 'Vừa xong' }
             : c
         )
@@ -403,7 +482,7 @@ export function RecruiterChatProvider({ children }) {
       isMounted = false;
       if (unsubscribe) unsubscribe();
     };
-  }, [activeConversationId, isLoggedIn]);
+  }, [activeConversationId, isLoggedIn, handleIncomingMessageNotification]);
 
   // Polling REST fallback 10s khi WebSocket chưa kết nối
   useEffect(() => {
@@ -433,7 +512,7 @@ export function RecruiterChatProvider({ children }) {
   }, [activeConversationId, isLoggedIn, wsConnected]);
 
   // Selected conversation object
-  const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
+  const activeConversation = conversations.find((c) => String(c.id) === String(activeConversationId)) || null;
 
   // Total unread messages count
   const unreadTotal = isLoggedIn
@@ -450,10 +529,11 @@ export function RecruiterChatProvider({ children }) {
     setActiveConversationId(conversationId);
     setIsChatOpen(true);
     setIsMinimized(false);
+    setActiveChatToast(null);
 
     // Mark as read locally
     setConversations((prev) =>
-      prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+      prev.map((c) => (String(c.id) === String(conversationId) ? { ...c, unreadCount: 0 } : c))
     );
   }, [conversations]);
 
@@ -467,8 +547,8 @@ export function RecruiterChatProvider({ children }) {
 
       if (res && res.id) {
         setConversations((prev) => {
-          const exists = prev.some((c) => c.id === res.id);
-          return exists ? prev.map((c) => (c.id === res.id ? res : c)) : [res, ...prev];
+          const exists = prev.some((c) => String(c.id) === String(res.id));
+          return exists ? prev.map((c) => (String(c.id) === String(res.id) ? res : c)) : [res, ...prev];
         });
         setActiveConversationId(res.id);
         setIsChatOpen(true);
@@ -523,7 +603,7 @@ export function RecruiterChatProvider({ children }) {
     // Cập nhật snippet ở danh sách hội thoại
     setConversations((prev) =>
       prev.map((c) =>
-        c.id === activeConversationId
+        String(c.id) === String(activeConversationId)
           ? { ...c, lastMessage: `Bạn: ${text}`, lastMessageTime: 'Vừa xong' }
           : c
       )
@@ -574,6 +654,8 @@ export function RecruiterChatProvider({ children }) {
         fetchConversations,
         enableNotifications,
         notificationPermission,
+        activeChatToast,
+        dismissChatToast,
       }}
     >
       {children}

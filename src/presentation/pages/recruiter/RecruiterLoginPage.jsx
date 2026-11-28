@@ -5,8 +5,10 @@ import { triggerGoogleLogin } from '../../../infrastructure/utils/googleAuth';
 import { setCookie } from '../../../infrastructure/utils/cookieUtils';
 import { USER } from '../../../config/storageKeys';
 import { ROLES } from '../../../domain/constants/roles';
+import { useDialog } from '../../../application/context/DialogContext';
 
 export default function RecruiterLoginPage() {
+  const { alert: dialogAlert } = useDialog();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -328,7 +330,13 @@ export default function RecruiterLoginPage() {
                 {/* Microsoft 365 Enterprise SSO */}
                 <button
                   type="button"
-                  onClick={() => alert('Đang kết nối cổng Microsoft 365 Enterprise...')}
+                  onClick={() =>
+                    dialogAlert({
+                      title: 'Microsoft 365 Enterprise',
+                      message: 'Đang kết nối cổng Microsoft 365 Enterprise...',
+                      variant: 'info',
+                    })
+                  }
                   className="flex items-center justify-center gap-2.5 px-4 py-2.5 border border-slate-200 rounded-xl hover:bg-slate-50 hover:border-slate-300 transition text-sm font-semibold text-slate-700 shadow-sm cursor-pointer"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 23 23">
@@ -516,7 +524,7 @@ export default function RecruiterLoginPage() {
                   <span>Doanh nghiệp chưa có tài khoản?</span>
                 </div>
                 <Link to="/recruiter/register" className="font-bold text-teal-800 hover:text-teal-900 underline whitespace-nowrap">
-                  Đăng ký nhận 01 tin miễn phí
+                  Đăng ký nhận 3 tin miễn phí
                 </Link>
               </div>
             </div>

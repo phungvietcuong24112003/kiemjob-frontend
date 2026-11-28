@@ -49,9 +49,21 @@ export const rejectCompany = async (id) => {
   return data?.data !== undefined ? data.data : data;
 };
 
-// Xóa công ty
+// Lấy thống kê dữ liệu ảnh hưởng trước khi xóa doanh nghiệp
+export const getCompanyDeleteImpact = async (id) => {
+  const data = await apiClient.get(`/companies/${id}/delete-impact`);
+  return data?.data !== undefined ? data.data : data;
+};
+
+// Xóa mềm công ty
 export const deleteCompany = async (id) => {
   const data = await apiClient.delete(`/companies/${id}`);
+  return data?.data !== undefined ? data.data : data;
+};
+
+// Xóa vĩnh viễn công ty (chỉ khi đã xóa mềm và không còn dữ liệu lịch sử)
+export const hardDeleteCompany = async (id) => {
+  const data = await apiClient.delete(`/companies/${id}/permanent`);
   return data?.data !== undefined ? data.data : data;
 };
 

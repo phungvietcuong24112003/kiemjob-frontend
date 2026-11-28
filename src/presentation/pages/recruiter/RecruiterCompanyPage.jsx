@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getRecruiterProfile,
@@ -15,10 +15,14 @@ import {
   uploadFile,
 } from '../../../infrastructure/api';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
+import RichTextEditor from '../../components/editor/RichTextEditor';
+import RichTextViewer from '../../components/editor/RichTextViewer';
 import { getTierProgress, formatCurrency, getTierConfig } from '../../../infrastructure/utils/companyTierUtils';
 import { USER } from '../../../config/storageKeys';
+import { useDialog } from '../../../application/context/DialogContext';
 
 export default function RecruiterCompanyPage() {
+  const { confirm } = useDialog();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -39,6 +43,7 @@ export default function RecruiterCompanyPage() {
     membershipTier: 'bronze',
     totalSpending: 0,
   });
+  const [initialFormData, setInitialFormData] = useState(null);
 
   // Addresses & Licenses State
   const [addresses, setAddresses] = useState([]);
@@ -100,7 +105,7 @@ export default function RecruiterCompanyPage() {
       // 1. Tải hồ sơ recruiter từ backend
       const res = await getRecruiterProfile();
       if (res) {
-        setFormData({
+        const loadedData = {
           companyId: res.companyId || null,
           companyName: res.companyName || '',
           companyType: res.companyType || 'small',
@@ -113,7 +118,9 @@ export default function RecruiterCompanyPage() {
           status: res.status || 'pending',
           membershipTier: res.membershipTier || 'bronze',
           totalSpending: res.totalSpending || 0,
-        });
+        };
+        setFormData(loadedData);
+        setInitialFormData(loadedData);
 
         // 2. Tải địa chỉ nếu có companyId
         if (res.companyId) {
@@ -292,6 +299,7 @@ export default function RecruiterCompanyPage() {
         console.warn('Lỗi cập nhật local storage:', storageErr);
       }
 
+      setInitialFormData(formData);
       setIsEditing(false);
       showToast('Cập nhật thông tin công ty thành công!');
     } catch (err) {
@@ -382,7 +390,14 @@ export default function RecruiterCompanyPage() {
 
   // 7. Xóa Giấy phép kinh doanh
   const handleDeleteLicense = async (licenseId) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa bản chụp giấy phép này không?')) return;
+    const confirmed = await confirm({
+      title: 'Xóa giấy phép kinh doanh',
+      message: 'Bạn có chắc chắn muốn xóa bản chụp giấy phép này không?',
+      confirmText: 'Xóa giấy phép',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await deleteCompanyLicense(formData.companyId, licenseId);
       setLicenses((prev) => prev.filter((lic) => lic.id !== licenseId));
@@ -444,7 +459,14 @@ export default function RecruiterCompanyPage() {
 
   // 9. Xóa ảnh công ty
   const handleDeleteCompanyImage = async (imageId) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa ảnh này khỏi hồ sơ công ty không?')) return;
+    const confirmed = await confirm({
+      title: 'Xóa ảnh công ty',
+      message: 'Bạn có chắc chắn muốn xóa ảnh này khỏi hồ sơ công ty không?',
+      confirmText: 'Xóa ảnh',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await deleteCompanyImage(formData.companyId, imageId);
       setCompanyImages((prev) => prev.filter((img) => img.id !== imageId));
@@ -464,6 +486,7 @@ export default function RecruiterCompanyPage() {
     );
   }
 
+  const isDeleted = formData.status === 'deleted';
   const isPending = formData.status === 'pending' || !formData.status;
 
   return (
@@ -525,13 +548,16 @@ export default function RecruiterCompanyPage() {
         </div>
 
         <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          {isEditing ? (
+          {!isDeleted && (isEditing ? (
             <>
               <button
                 type="button"
-                onClick={() => setIsEditing(false)}
+                onClick={() => {
+                  if (initialFormData) setFormData(initialFormData);
+                  setIsEditing(false);
+                }}
                 disabled={saving}
-                className="px-4 py-2.5 rounded-xl border border-[#eaedff] text-xs font-bold text-[#3e4947] hover:bg-[#f2f3ff] transition-colors"
+                className="px-4 py-2.5 rounded-xl border border-[#eaedff] text-xs font-bold text-[#3e4947] hover:bg-[#f2f3ff] transition-colors cursor-pointer"
               >
                 Hủy bỏ
               </button>
@@ -563,12 +589,31 @@ export default function RecruiterCompanyPage() {
               <span className="material-symbols-outlined text-[18px]">edit</span>
               <span>Chỉnh Sửa Hồ Sơ</span>
             </button>
-          )}
+          ))}
         </div>
       </div>
 
       {/* Status Warning Banner */}
-      {isPending ? (
+      {isDeleted ? (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 shadow-xs flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#ba1a1a] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <span className="material-symbols-outlined text-[20px]">block</span>
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-bold text-rose-900">
+                Doanh nghiệp đã ngừng hoạt động hoặc bị xóa khỏi hệ thống
+              </h4>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-rose-200 text-rose-900">
+                Đã xóa
+              </span>
+            </div>
+            <p className="text-xs text-rose-800/90 mt-1 leading-relaxed">
+              Tài khoản của bạn không thể chỉnh sửa thông tin doanh nghiệp, đăng tin mới hoặc mua gói quảng bá. Toàn bộ lịch sử đơn ứng tuyển, hội thoại và giao dịch thanh toán cũ vẫn được giữ nguyên để bạn tra cứu.
+            </p>
+          </div>
+        </div>
+      ) : isPending ? (
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200/80 shadow-xs flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
             <span className="material-symbols-outlined text-[20px]">hourglass_top</span>
@@ -603,10 +648,36 @@ export default function RecruiterCompanyPage() {
 
       {/* Main Company Card with Banner & Logo */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Company Banner */}
+        <div className="relative h-40 sm:h-52 w-full bg-gradient-to-r from-[#005c55] via-[#0f766e] to-[#007952] overflow-hidden">
+          {formData.bannerUrl && (
+            <img
+              src={formData.bannerUrl}
+              alt="Ảnh bìa doanh nghiệp"
+              className="w-full h-full object-cover"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+          {isEditing && (
+            <button
+              type="button"
+              onClick={() => bannerInputRef.current?.click()}
+              disabled={uploadingBanner}
+              className="absolute top-4 right-4 px-3.5 py-2 rounded-xl bg-white/90 hover:bg-white text-[#131b2e] text-xs font-bold shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
+            >
+              {uploadingBanner ? (
+                <div className="w-3.5 h-3.5 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <span className="material-symbols-outlined text-[16px] text-[#005c55]">photo_camera</span>
+              )}
+              <span>{uploadingBanner ? 'Đang tải...' : 'Đổi ảnh bìa'}</span>
+            </button>
+          )}
+        </div>
 
         {/* Company Header Info (Logo & Quick stats) */}
         <div className="px-6 pb-6 pt-0 relative">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-14 sm:-mt-16 mb-5">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 sm:-mt-16 mb-5">
             <div className="flex items-end gap-3.5">
               {/* Logo Avatar */}
               <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-white p-1.5 shadow-md border border-slate-200 shrink-0">
@@ -686,8 +757,9 @@ export default function RecruiterCompanyPage() {
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Membership Tier & Spending Card */}
+          {/* Membership Tier & Spending Card */}
             {(() => {
               const progress = getTierProgress(formData.totalSpending);
               return (
@@ -695,7 +767,7 @@ export default function RecruiterCompanyPage() {
                   <div className="flex items-center gap-3.5">
                     <div className="w-12 h-12 rounded-2xl bg-white shadow-xs border border-slate-200 flex items-center justify-center text-[#005c55] shrink-0">
                       <span className="material-symbols-outlined text-[28px]">
-                        {getTierConfig(formData.membershipTier).icon}
+                        {getTierConfig(formData.membershipTier).icon || 'corporate_fare'}
                       </span>
                     </div>
                     <div>
@@ -712,9 +784,22 @@ export default function RecruiterCompanyPage() {
                   {/* Progress to next tier */}
                   <div className="flex-1 max-w-md">
                     {progress.isMaxTier ? (
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-200">
-                        <span className="material-symbols-outlined text-[16px]">verified</span>
-                        <span>Doanh nghiệp đã đạt thứ hạng cao nhất (Platinum VIP)!</span>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-sky-900 bg-gradient-to-r from-cyan-50 via-sky-100 to-blue-100 px-3 py-1.5 rounded-xl border border-sky-300 shadow-xs">
+                          <span className="flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-[16px] text-sky-600">diamond</span>
+                            <span>Đạt thứ hạng cao nhất (Diamond VIP)!</span>
+                          </span>
+                          <span className="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">
+                            {Number(progress.currentSpending || 0).toLocaleString('vi-VN')} / {Number(progress.targetAmount || 10000000).toLocaleString('vi-VN')} đ
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-sky-100 overflow-hidden border border-sky-200">
+                          <div
+                            className="h-full bg-gradient-to-r from-cyan-400 via-sky-500 to-blue-600 rounded-full transition-all duration-500"
+                            style={{ width: '100%' }}
+                          />
+                        </div>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
@@ -723,7 +808,7 @@ export default function RecruiterCompanyPage() {
                             Tiến độ lên hạng <strong className="text-[#005c55]">{progress.nextTierName}</strong>
                           </span>
                           <span className="text-[#005c55]">
-                            Chi thêm {formatCurrency(progress.neededAmount)} ({progress.percent}%)
+                            {Number(progress.currentSpending || 0).toLocaleString('vi-VN')} / {Number(progress.targetAmount || 0).toLocaleString('vi-VN')} đ ({progress.percent}%)
                           </span>
                         </div>
                         <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
@@ -746,10 +831,9 @@ export default function RecruiterCompanyPage() {
                 </div>
               );
             })()}
-          </div>
 
           {/* Form Sections */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-[#f2f3ff]">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-6 mt-6 border-t border-[#f2f3ff]">
             {/* Left 2 Columns: General Info */}
             <div className="lg:col-span-2 space-y-6">
               <div className="space-y-4">
@@ -840,14 +924,13 @@ export default function RecruiterCompanyPage() {
                       <label className="block text-xs font-bold text-[#131b2e] mb-1.5">
                         Giới thiệu về công ty / Văn hóa doanh nghiệp
                       </label>
-                      <textarea
-                        rows={4}
-                        value={formData.companyDescription}
-                        onChange={(e) =>
-                          setFormData({ ...formData, companyDescription: e.target.value })
+                      <RichTextEditor
+                        content={formData.companyDescription}
+                        onChange={(html) =>
+                          setFormData((prev) => ({ ...prev, companyDescription: html }))
                         }
                         placeholder="Mô tả tầm nhìn, sứ mệnh, sản phẩm nổi bật và môi trường làm việc..."
-                        className="w-full p-3.5 rounded-xl border border-[#eaedff] text-xs sm:text-sm font-normal focus:outline-none focus:ring-2 focus:ring-[#005c55]/30 focus:border-[#005c55]"
+                        minHeight="180px"
                       />
                     </div>
                   </div>
@@ -895,11 +978,16 @@ export default function RecruiterCompanyPage() {
 
                     <div>
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#6e7977] block mb-1.5">
-                        Giới thiệu & Văn hóa doanh nghiệp
+                        Giới thiệu &amp; Văn hóa doanh nghiệp
                       </span>
-                      <div className="text-xs sm:text-sm text-[#3e4947] leading-relaxed bg-[#faf8ff] p-4 rounded-2xl border border-[#eaedff] whitespace-pre-line">
-                        {formData.companyDescription ||
-                          'Doanh nghiệp chưa bổ sung phần mô tả giới thiệu chi tiết.'}
+                      <div className="text-xs sm:text-sm text-[#3e4947] leading-relaxed bg-[#faf8ff] p-4 rounded-2xl border border-[#eaedff]">
+                        {formData.companyDescription ? (
+                          <RichTextViewer content={formData.companyDescription} />
+                        ) : (
+                          <span className="text-[#6e7977] italic">
+                            Doanh nghiệp chưa bổ sung phần mô tả giới thiệu chi tiết.
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -995,7 +1083,7 @@ export default function RecruiterCompanyPage() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {addresses.map((addr) => {
-                      const prov = provinces.find((p) => p.id === addr.provinceId);
+                      const prov = provinces.find((p) => String(p.id) === String(addr.provinceId));
                       return (
                         <div
                           key={addr.id}
@@ -1019,109 +1107,72 @@ export default function RecruiterCompanyPage() {
                 )}
               </div>
 
-              {/* Company Workplace & Culture Images Section */}
-              <div className="space-y-3 pt-6 border-t border-[#f2f3ff]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-[#6e7977] flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[18px] text-[#005c55]">photo_library</span>
-                      <span>Hình ảnh hoạt động & Môi trường làm việc</span>
-                      {companyImages.length > 0 && (
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#005c55]/10 text-[#005c55]">
-                          {companyImages.length} ảnh
-                        </span>
-                      )}
-                    </h3>
-                    <p className="text-xs text-[#6e7977] mt-0.5">
-                      Hình ảnh văn phòng, đội ngũ nhân sự và hoạt động thực tế giúp hồ sơ công ty trở nên uy tín và thu hút ứng viên hơn.
-                    </p>
-                  </div>
+              {/* Company Workplace Gallery Section */}
+              <div className="space-y-3 pt-4 border-t border-[#f2f3ff]">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#6e7977] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[18px] text-[#005c55]">photo_library</span>
+                    <span>Hình ảnh môi trường làm việc ({companyImages.length})</span>
+                  </h3>
                   <button
                     type="button"
                     onClick={() => companyImagesInputRef.current?.click()}
                     disabled={uploadingCompanyImages}
-                    className="px-3.5 py-2 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0 self-start sm:self-auto"
+                    className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-60"
                   >
-                    {uploadingCompanyImages ? (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
-                    )}
-                    <span>{uploadingCompanyImages ? 'Đang tải...' : 'Thêm ảnh công ty'}</span>
+                    <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                    <span>{uploadingCompanyImages ? 'Đang tải...' : 'Thêm ảnh'}</span>
                   </button>
                 </div>
 
                 {companyImages.length === 0 ? (
                   <div
                     onClick={() => companyImagesInputRef.current?.click()}
-                    className="p-8 bg-[#faf8ff] rounded-2xl border-2 border-dashed border-[#eaedff] hover:border-[#005c55]/40 text-center cursor-pointer transition-colors group"
+                    className="p-5 bg-[#faf8ff] rounded-2xl border border-dashed border-[#eaedff] hover:border-[#005c55]/40 text-center text-xs text-[#6e7977] cursor-pointer transition-colors"
                   >
-                    <div className="w-12 h-12 rounded-2xl bg-[#eaedff]/60 group-hover:bg-[#005c55]/10 text-[#005c55] flex items-center justify-center mx-auto mb-2 transition-colors">
-                      <span className="material-symbols-outlined text-[28px]">add_photo_alternate</span>
-                    </div>
-                    <span className="text-xs font-bold text-[#131b2e] block">
-                      Chưa có hình ảnh hoạt động nào
-                    </span>
-                    <span className="text-xs text-[#6e7977] mt-1 block">
-                      Bấm vào đây để tải lên hình ảnh văn phòng, hoạt động team building... (chọn được nhiều ảnh cùng lúc)
-                    </span>
+                    Chưa có hình ảnh văn phòng / hoạt động công ty. Nhấn vào đây để tải lên.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                    {companyImages.map((img, idx) => (
-                      <div
-                        key={img.id || idx}
-                        className="group relative aspect-4/3 rounded-2xl overflow-hidden bg-gray-100 border border-[#eaedff] shadow-xs"
-                      >
-                        <img
-                          src={img.url}
-                          alt={`Ảnh công ty ${idx + 1}`}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                        {/* Hover Overlay */}
-                        <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewImage({
-                                url: img.url,
-                                title: `Ảnh hoạt động công ty #${idx + 1}`,
-                              })
-                            }
-                            className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#131b2e] flex items-center justify-center shadow transition-transform active:scale-90 cursor-pointer"
-                            title="Xem kích thước lớn"
-                          >
-                            <span className="material-symbols-outlined text-[18px]">zoom_in</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCompanyImage(img.id)}
-                            className="w-8 h-8 rounded-full bg-red-600/90 hover:bg-red-600 text-white flex items-center justify-center shadow transition-transform active:scale-90 cursor-pointer"
-                            title="Xóa ảnh này"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">delete</span>
-                          </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {companyImages.map((img, idx) => {
+                      const imgUrl = img.url || img.imageUrl;
+                      return (
+                        <div
+                          key={img.id || idx}
+                          className="relative aspect-16/10 rounded-xl overflow-hidden bg-slate-100 border border-[#eaedff] group"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`Ảnh công ty #${idx + 1}`}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  url: imgUrl,
+                                  title: `Hình ảnh hoạt động #${idx + 1}`,
+                                })
+                              }
+                              className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#131b2e] flex items-center justify-center shadow cursor-pointer"
+                              title="Xem ảnh phóng to"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCompanyImage(img.id)}
+                              className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-red-600 flex items-center justify-center shadow cursor-pointer"
+                              title="Xóa ảnh"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">delete</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
-
-                    {/* Quick upload tile inside grid */}
-                    <button
-                      type="button"
-                      onClick={() => companyImagesInputRef.current?.click()}
-                      disabled={uploadingCompanyImages}
-                      className="aspect-4/3 rounded-2xl border-2 border-dashed border-[#eaedff] hover:border-[#005c55] hover:bg-[#faf8ff] transition-all flex flex-col items-center justify-center text-[#6e7977] hover:text-[#005c55] cursor-pointer"
-                    >
-                      {uploadingCompanyImages ? (
-                        <div className="w-6 h-6 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <span className="material-symbols-outlined text-[24px]">add</span>
-                          <span className="text-[11px] font-bold mt-1">Thêm ảnh</span>
-                        </>
-                      )}
-                    </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

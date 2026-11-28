@@ -119,6 +119,77 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Viền óng ánh theo thứ hạng công ty cho tin tuyển dụng nổi bật */
+@keyframes tierBorderShimmer {
+  0% {
+    background-position: 0% 50%, 0% 50%;
+  }
+  50% {
+    background-position: 0% 50%, 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%, 0% 50%;
+  }
+}
+
+.featured-tier-card {
+  border: 2px solid transparent;
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  background-size: 100% 100%, 220% 220%;
+  animation: tierBorderShimmer 4.5s ease infinite;
+}
+
+.featured-tier-diamond {
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    linear-gradient(120deg, #22d3ee, #0ea5e9, #2563eb, #67e8f9, #0284c7);
+  box-shadow: 0 8px 24px -6px rgba(14, 165, 233, 0.36);
+}
+.featured-tier-diamond:hover {
+  box-shadow: 0 12px 28px -6px rgba(14, 165, 233, 0.5);
+}
+
+.featured-tier-platinum {
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    linear-gradient(120deg, #a855f7, #e879f9, #6366f1, #c084fc, #7c3aed);
+  box-shadow: 0 8px 24px -6px rgba(139, 92, 246, 0.32);
+}
+.featured-tier-platinum:hover {
+  box-shadow: 0 12px 28px -6px rgba(139, 92, 246, 0.45);
+}
+
+.featured-tier-gold {
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    linear-gradient(120deg, #f59e0b, #fde047, #f97316, #fcd34d, #d97706);
+  box-shadow: 0 8px 24px -6px rgba(245, 158, 11, 0.32);
+}
+.featured-tier-gold:hover {
+  box-shadow: 0 12px 28px -6px rgba(245, 158, 11, 0.45);
+}
+
+.featured-tier-silver {
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    linear-gradient(120deg, #94a3b8, #e2e8f0, #64748b, #f1f5f9, #94a3b8);
+  box-shadow: 0 8px 22px -6px rgba(100, 116, 139, 0.25);
+}
+.featured-tier-silver:hover {
+  box-shadow: 0 12px 26px -6px rgba(100, 116, 139, 0.38);
+}
+
+.featured-tier-bronze {
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    linear-gradient(120deg, #b45309, #fb923c, #9a3412, #fdba74, #b45309);
+  box-shadow: 0 8px 22px -6px rgba(180, 83, 9, 0.22);
+}
+.featured-tier-bronze:hover {
+  box-shadow: 0 12px 26px -6px rgba(180, 83, 9, 0.35);
+}
+
 /* Material Symbols Outlined standard */
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;

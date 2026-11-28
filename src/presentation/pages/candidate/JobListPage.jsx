@@ -9,6 +9,7 @@ import { applicationApi } from '../../../infrastructure/api/applicationApi';
 import { savedJobApi } from '../../../infrastructure/api/savedJobApi';
 import { recommendationApi } from '../../../infrastructure/api/recommendationApi';
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
+import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
 import SearchSuggestionDropdown from '../../components/common/SearchSuggestionDropdown';
 import { saveLocalSearchKeyword } from '../../../infrastructure/utils/searchHistoryUtils';
 
@@ -147,8 +148,19 @@ const mapJobPost = (item) => {
       : Array.isArray(item.job_skills) && item.job_skills.length > 0
         ? item.job_skills
         : [],
-    is_featured: item.isFeatured ?? item.is_featured ?? false,
+    requiredSkills: Array.isArray(item.requiredSkills)
+      ? item.requiredSkills
+      : Array.isArray(item.required_skills)
+        ? item.required_skills
+        : [],
+    is_featured: Boolean(item.isFeatured ?? item.is_featured ?? false),
+    isFeatured: Boolean(item.isFeatured ?? item.is_featured ?? false),
     featuredUntil: item.featuredUntil ?? item.featured_until ?? null,
+    companyMembershipTier:
+      item.companyMembershipTier ??
+      item.company_membership_tier ??
+      (typeof item.company === 'object' ? item.company?.membershipTier : null) ??
+      'bronze',
     aiMatchScore: item.aiMatchScore ?? item.ai_match_score ?? null,
     postedDate: postedText,
   };
@@ -165,18 +177,18 @@ export default function JobListPage() {
 
   const [selectedSalaries, setSelectedSalaries] = useState(() => {
     const s = searchParams.get('salary');
-    return s ? [s] : [];
+    return s ? s.split(',').filter(Boolean) : [];
   });
   const [selectedWorkTypes, setSelectedWorkTypes] = useState(() => {
     const t = searchParams.get('workType') || searchParams.get('workingMode');
-    return t ? [t] : [];
+    return t ? t.split(',').filter(Boolean) : [];
   });
   const [selectedLocations, setSelectedLocations] = useState(() => {
-    const loc = searchParams.get('location');
+    const loc = searchParams.get('provinceId') || searchParams.get('location');
     return loc ? [loc] : [];
   });
   const [selectedCategory, setSelectedCategory] = useState(() => {
-    return searchParams.get('categoryId') || '';
+    return searchParams.get('categoryId') || searchParams.get('category') || '';
   });
   const [categories, setCategories] = useState([]);
   const [locationSearch, setLocationSearch] = useState('');
@@ -303,20 +315,26 @@ export default function JobListPage() {
 
         const { salaryMin, salaryMax } = getSalaryRange(selectedSalaries);
 
-        // Working mode: gửi trực tiếp giá trị đã chọn (onsite, hybrid, remote)
+        // Working mode: gửi danh sách giá trị đã chọn (hỗ trợ multi-select phân cách dấu phẩy)
         let workingMode = searchParams.get('workingMode') || null;
         if (!workingMode && selectedWorkTypes.length > 0) {
-          // Chỉ gửi nếu chọn đúng 1, nhiều hơn thì bỏ qua (backend chưa hỗ trợ multi)
-          if (selectedWorkTypes.length === 1) {
-            workingMode = selectedWorkTypes[0];
-          }
+          workingMode = selectedWorkTypes.join(',');
         }
 
-        // Province: gửi trực tiếp ID đã chọn
+        // Province: gửi trực tiếp ID hợp lệ (nếu URL truyền tên tỉnh thì map sang ID)
         let provinceId = searchParams.get('provinceId') || null;
         if (!provinceId && selectedLocations.length > 0) {
-          // Lấy ID đầu tiên được chọn (backend chưa hỗ trợ multi-province)
-          provinceId = selectedLocations[0];
+          const rawLoc = String(selectedLocations[0]).trim();
+          if (/^\d+$/.test(rawLoc)) {
+            provinceId = rawLoc;
+          } else if (provinces.length > 0) {
+            const matched = provinces.find(
+              (p) => (p.name || '').trim().toLowerCase() === rawLoc.toLowerCase()
+            );
+            if (matched) {
+              provinceId = String(matched.id);
+            }
+          }
         }
 
         const categoryId = selectedCategory || searchParams.get('categoryId') || searchParams.get('category') || null;
@@ -467,9 +485,8 @@ export default function JobListPage() {
     }
     setIsApplying(true);
     try {
-      await applicationApi.apply({
-        jobPostId: applyingJob.id,
-        cvId: selectedCvId,
+      await applicationApi.apply(applyingJob.id, {
+        cvId: Number(selectedCvId),
         coverLetter: coverLetter.trim() || undefined,
       });
       showToast('Nộp đơn ứng tuyển thành công!');
@@ -791,11 +808,11 @@ export default function JobListPage() {
                 }}
                 className={`px-space-md py-1.5 rounded-full font-label-md text-label-md transition-all whitespace-nowrap flex items-center gap-1 shadow-sm font-semibold cursor-pointer ${
                   quickFilter === 'urgent'
-                    ? 'bg-error text-white font-bold'
-                    : 'bg-error-container text-on-error-container hover:opacity-90'
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold shadow-amber-500/20'
+                    : 'bg-amber-50 text-amber-900 border border-amber-200/60 hover:bg-amber-100'
                 }`}
               >
-                <span className="material-symbols-outlined text-[14px]">local_fire_department</span>
+                <span className="material-symbols-outlined text-[15px] text-amber-600">local_fire_department</span>
                 Tuyển gấp / Nổi bật
               </button>
 
@@ -1152,7 +1169,7 @@ export default function JobListPage() {
                     >
                       <option value="newest">Mới nhất</option>
                       <option value="salary_desc">Lương cao nhất</option>
-                      <option value="featured">Việc làm nổi bật</option>
+                      <option value="featured">Việc làm nổi bật</option> 
                     </select>
                   </div>
                 </div>
@@ -1213,10 +1230,18 @@ export default function JobListPage() {
                     return (
                       <article
                         key={job.id}
-                        className="group bg-surface-container-lowest hover:bg-surface-bright rounded-xl p-space-lg shadow-[0_2px_8px_-2px_rgba(15,23,42,0.04),0_1px_3px_-1px_rgba(15,118,110,0.03)] hover:shadow-[0_10px_25px_-4px_rgba(15,23,42,0.08),0_4px_10px_-2px_rgba(15,118,110,0.06)] transition-all duration-200 relative overflow-hidden flex flex-col gap-space-md border border-surface-container/50"
+                        className={`group rounded-xl p-space-lg transition-all duration-300 relative overflow-hidden flex flex-col gap-space-md ${
+                          (job.is_featured || job.isFeatured)
+                            ? getFeaturedCardBorderClass(job.companyMembershipTier)
+                            : 'bg-white hover:bg-surface-bright border border-surface-container/50 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.04),0_1px_3px_-1px_rgba(15,118,110,0.03)] hover:shadow-[0_10px_25px_-4px_rgba(15,23,42,0.08),0_4px_10px_-2px_rgba(15,118,110,0.06)]'
+                        }`}
                       >
                         {/* VIP Accent Stripe */}
-                        <div className="absolute top-0 left-0 bottom-0 w-1.5 bg-primary-container"></div>
+                        {job.is_featured ? (
+                          <div className="absolute top-0 left-0 bottom-0 w-2 bg-gradient-to-b from-amber-400 via-orange-500 to-amber-500 shadow-sm"></div>
+                        ) : (
+                          <div className="absolute top-0 left-0 bottom-0 w-1.5 bg-primary-container"></div>
+                        )}
 
                         <div className="flex items-start justify-between gap-space-md">
                           <div className="flex items-start gap-space-md min-w-0">
@@ -1242,8 +1267,8 @@ export default function JobListPage() {
                             <div className="flex flex-col min-w-0">
                               <div className="flex items-center flex-wrap gap-space-xs mb-1">
                                 {job.is_featured && (
-                                  <span className="bg-error-container text-on-error-container font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold flex items-center gap-0.5">
-                                    <span className="material-symbols-outlined text-[13px]">bolt</span> Tuyển gấp
+                                  <span className="bg-gradient-to-r from-amber-500 to-orange-500 text-white font-label-sm text-label-sm px-2.5 py-0.5 rounded-full font-extrabold flex items-center gap-1 shadow-xs tracking-wide">
+                                    <span className="material-symbols-outlined text-[13px]">local_fire_department</span> ƯU TIÊN TUYỂN
                                   </span>
                                 )}
                               {job.aiMatchScore != null && (
@@ -1268,17 +1293,36 @@ export default function JobListPage() {
 
 
                               <div className="flex items-center gap-space-xs text-on-surface-variant font-body-sm text-body-sm mt-0.5 flex-wrap">
-                                <span className="font-bold text-on-surface flex items-center gap-1">
-                                  {job.company}
-                                  <span className="material-symbols-outlined text-primary text-[16px]" title="Doanh nghiệp đã xác thực">verified</span>
-                                </span>
+                                {(() => {
+                                  const tierStyle = getCompanyTierStyle(job.companyMembershipTier);
+                                  return (
+                                    <span className="flex items-center gap-1 min-w-0 max-w-[240px] sm:max-w-[320px] md:max-w-[420px]">
+                                      <Link
+                                        to={`/companies/${job.companyId}`}
+                                        className={`transition-colors hover:underline flex items-center gap-1 min-w-0 ${tierStyle.textClass}`}
+                                        title={`Doanh nghiệp hạng ${tierStyle.label} - ${job.company}`}
+                                      >
+                                        <span className="truncate whitespace-nowrap">{job.company}</span>
+                                        {tierStyle.icon && (
+                                          <span className={`material-symbols-outlined text-[15px] shrink-0 ${tierStyle.iconColor}`}>
+                                            {tierStyle.icon}
+                                          </span>
+                                        )}
+                                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold shadow-2xs shrink-0 whitespace-nowrap ${tierStyle.badgeClass}`}>
+                                          {tierStyle.label}
+                                        </span>
+                                      </Link>
+                                      <span className="material-symbols-outlined text-primary text-[16px] shrink-0" title="Doanh nghiệp đã xác thực">verified</span>
+                                    </span>
+                                  );
+                                })()}
                                 <span>•</span>
-                                <span className="flex items-center gap-0.5 text-outline">
+                                <span className="flex items-center gap-0.5 text-outline shrink-0">
                                   <span className="material-symbols-outlined text-[14px]">location_on</span>
                                   {job.location}
                                 </span>
                                 {job.workMode && (
-                                  <span className="hidden md:inline text-secondary font-semibold bg-secondary-container/30 px-2 py-0.5 rounded">
+                                  <span className="hidden md:inline text-secondary font-semibold bg-secondary-container/30 px-2 py-0.5 rounded shrink-0">
                                     {job.workMode}
                                   </span>
                                 )}
@@ -1288,17 +1332,62 @@ export default function JobListPage() {
 
                           {/* Salary Callout */}
                           <div className="text-right shrink-0 flex flex-col items-end">
-                            <span className="text-[16px] font-bold text-primary whitespace-nowrap">
+                            <span className={`text-[16px] font-bold whitespace-nowrap ${
+                              job.is_featured ? 'text-amber-950 font-black' : 'text-primary'
+                            }`}>
                               {job.salary}
                             </span>
-                            <span className="font-label-sm text-label-sm text-outline font-medium whitespace-nowrap">
+                            <span className={`font-label-sm text-label-sm font-medium whitespace-nowrap ${
+                              job.is_featured ? 'text-amber-900/80 font-semibold' : 'text-outline'
+                            }`}>
                               VNĐ / tháng
                             </span>
                           </div>
                         </div>
+
+                        {/* Required Skills Tags */}
+                        {(() => {
+                          const skills =
+                            Array.isArray(job.requiredSkills) && job.requiredSkills.length > 0
+                              ? job.requiredSkills
+                              : Array.isArray(job.job_skills)
+                                ? job.job_skills.map((s) => s?.skillName ?? s?.skill_name ?? s?.name ?? s).filter(Boolean)
+                                : [];
+                          if (skills.length === 0) return null;
+                          const visibleSkills = skills.slice(0, 5);
+                          const remaining = skills.length - visibleSkills.length;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {visibleSkills.map((skill, idx) => (
+                                <span
+                                  key={`${skill}-${idx}`}
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                    job.is_featured
+                                      ? 'bg-white/80 text-amber-950 border border-amber-300/70'
+                                      : 'bg-[#f2f3ff] text-[#005c55] border border-[#eaedff]'
+                                  }`}
+                                >
+                                  {skill}
+                                </span>
+                              ))}
+                              {remaining > 0 && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
+                                  +{remaining}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {/* Card Action Footer */}
-                        <div className="flex items-center justify-between pt-space-xs bg-surface-bright/50 border-t border-surface-container/40">
-                          <div className="flex items-center gap-space-xs text-outline font-label-sm text-label-sm">
+                        <div className={`flex items-center justify-between pt-space-xs border-t ${
+                          job.is_featured
+                            ? 'bg-amber-100/60 border-amber-300/70'
+                            : 'bg-surface-bright/50 border-surface-container/40'
+                        }`}>
+                          <div className={`flex items-center gap-space-xs font-label-sm text-label-sm ${
+                            job.is_featured ? 'text-amber-950 font-medium' : 'text-outline'
+                          }`}>
                             <span className="material-symbols-outlined text-[16px] text-error">hourglass_bottom</span>
                             <span>Hạn ứng tuyển: <strong>{job.deadlineText}</strong></span>
                           </div>
@@ -1322,7 +1411,11 @@ export default function JobListPage() {
                             <button
                               type="button"
                               onClick={(e) => handleOpenApplyModal(e, job)}
-                              className="px-space-lg py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-lg text-label-lg font-bold flex items-center gap-1 transition-all shadow-sm cursor-pointer active:scale-95"
+                              className={`px-space-lg py-2 rounded-lg font-label-lg text-label-lg font-bold flex items-center gap-1 transition-all shadow-sm cursor-pointer active:scale-95 ${
+                                job.is_featured
+                                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-amber-500/20'
+                                  : 'bg-primary-container hover:bg-primary text-on-primary'
+                              }`}
                             >
                               <span>Ứng tuyển nhanh</span>
                               <span className="material-symbols-outlined text-[16px]">arrow_forward</span>

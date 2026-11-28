@@ -5,8 +5,9 @@ import { featurePackageApi } from '../../../../infrastructure/api';
  * PromoteJobModal - Modal chọn gói dịch vụ Đẩy Top / Nổi Bật tin tuyển dụng
  * Hiển thị danh sách các gói sắp xếp từ RẺ ĐẾN ĐẮT (từ trái sang phải).
  */
-export default function PromoteJobModal({ isOpen, onClose, job, packages = [], onPromoteSuccess }) {
+export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packages = [], onPromoteSuccess }) {
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [selectedJobId, setSelectedJobId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('vnpay'); // 'vnpay' | 'momo'
   const [isProcessing, setIsProcessing] = useState(false);
   const [step, setStep] = useState('select'); // 'select' | 'confirm' | 'success'
@@ -14,6 +15,8 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
+
+  const effectiveJob = job || jobs.find((j) => String(j.id) === String(selectedJobId)) || null;
 
   // Lọc chỉ lấy các gói đang hoạt động và sắp xếp theo GIÁ TĂNG DẦN (RẺ ĐẾN ĐẮT)
   const sortedPackages = [...packages]
@@ -75,8 +78,8 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
     setErrorMsg('');
 
     try {
-      // 1. Tạo đơn hàng Featured Order (kèm ID tin tuyển dụng)
-      const order = await featurePackageApi.createOrder(selectedPlan.id, job?.id);
+      // 1. Tạo đơn hàng Featured Order (kèm ID tin tuyển dụng nếu có)
+      const order = await featurePackageApi.createOrder(selectedPlan.id, effectiveJob?.id);
       setCreatedOrder(order);
 
       // 2. Tạo giao dịch thanh toán (ghi nhận pending)
@@ -112,7 +115,7 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
       setStep('success');
       if (typeof onPromoteSuccess === 'function') {
         onPromoteSuccess({
-          jobId: job?.id,
+          jobId: effectiveJob?.id,
           plan: selectedPlan,
           order,
         });
@@ -129,6 +132,7 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
     if (isProcessing) return;
     setStep('select');
     setSelectedPlan(null);
+    setSelectedJobId('');
     setErrorMsg('');
     setCreatedOrder(null);
     onClose();
@@ -153,7 +157,11 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
                 </span>
               </div>
               <p className="text-xs text-white/70 mt-0.5 truncate max-w-md">
-                Tin tuyển dụng: <span className="font-semibold text-white">"{job?.title}"</span> (Mã #{job?.id})
+                {effectiveJob ? (
+                  <>Tin tuyển dụng: <span className="font-semibold text-white">"{effectiveJob.title}"</span> (Mã #{effectiveJob.id})</>
+                ) : (
+                  <span>Chọn tin tuyển dụng và gói nổi bật để đẩy top</span>
+                )}
               </p>
             </div>
           </div>
@@ -178,6 +186,27 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
 
           {step === 'select' && (
             <>
+              {/* Chọn tin tuyển dụng nếu mở từ nút tổng hợp */}
+              {!job && jobs.length > 0 && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                  <label className="block text-xs font-bold text-[#131b2e]">
+                    Chọn tin tuyển dụng cần đẩy top (tùy chọn)
+                  </label>
+                  <select
+                    value={selectedJobId}
+                    onChange={(e) => setSelectedJobId(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:border-[#0f766e]"
+                  >
+                    <option value="">-- Áp dụng chung / Chưa gắn tin cụ thể --</option>
+                    {jobs.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        #{j.id} — {j.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Tiêu đề chọn gói */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
@@ -400,8 +429,12 @@ export default function PromoteJobModal({ isOpen, onClose, job, packages = [], o
                   Kích Hoạt Đẩy Top Thành Công!
                 </h4>
                 <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                  Đơn hàng của bạn đã được ghi nhận thành công. Tin tuyển dụng{' '}
-                  <span className="font-bold text-[#131b2e]">"{job?.title}"</span> đã được nâng cấp lên{' '}
+                  Đơn hàng của bạn đã được ghi nhận thành công.{' '}
+                  {effectiveJob ? (
+                    <>Tin tuyển dụng <span className="font-bold text-[#131b2e]">"{effectiveJob.title}"</span> đã được nâng cấp lên{' '}</>
+                  ) : (
+                    <>Gói dịch vụ đã được kích hoạt lên{' '}</>
+                  )}
                   <span className="font-bold text-[#0f766e]">{selectedPlan?.name}</span> ({selectedPlan?.durationDays} ngày).
                 </p>
               </div>

@@ -5,15 +5,20 @@ import {
   approveCompany,
   rejectCompany,
   deleteCompany,
+  getCompanyDeleteImpact,
+  hardDeleteCompany,
   getCompanyLicenses,
   getCompanyAddresses,
   getCompanyLinks,
   getCompanyImages,
 } from '../../../infrastructure/api/companyApi';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
+import RichTextViewer from '../../components/editor/RichTextViewer';
 import { formatCurrency } from '../../../infrastructure/utils/companyTierUtils';
+import { useDialog } from '../../../application/context/DialogContext';
 
 export default function CompanyManagementPage() {
+  const { confirm, alert: dialogAlert } = useDialog();
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'pending', 'approved'
@@ -124,7 +129,7 @@ export default function CompanyManagementPage() {
       // Update in table
       setCompanies(prev => prev.map(c => c.id === companyId ? { ...c, status: 'approved' } : c));
       if (selectedCompany && selectedCompany.id === companyId) {
-        setSelectedCompany(prev => ({ ...prev, status: 'approved' }));
+        setSelectedCompany(null);
       }
     } catch (err) {
       console.error('Approve error:', err);
@@ -144,7 +149,7 @@ export default function CompanyManagementPage() {
       // Update in table
       setCompanies(prev => prev.map(c => c.id === companyId ? { ...c, status: 'pending' } : c));
       if (selectedCompany && selectedCompany.id === companyId) {
-        setSelectedCompany(prev => ({ ...prev, status: 'pending' }));
+        setSelectedCompany(null);
       }
     } catch (err) {
       console.error('Reject error:', err);
@@ -154,22 +159,96 @@ export default function CompanyManagementPage() {
     }
   };
 
-  // Delete Company Action
+  // Delete Company Action (Soft Delete)
   const handleDelete = async (companyId, companyName) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa doanh nghiệp "${companyName}"? Toàn bộ địa chỉ, hình ảnh và giấy phép liên quan sẽ bị xóa.`)) {
-      return;
+    let impactSummary = '';
+    try {
+      const impact = await getCompanyDeleteImpact(companyId);
+      if (impact) {
+        impactSummary =
+          `\n\nThống kê hiện tại của "${companyName}":` +
+          `\n• Tin đang mở sẽ bị đóng: ${impact.openJobsCount ?? 0}` +
+          `\n• Tin nháp/chờ duyệt sẽ bị đóng: ${impact.draftJobsCount ?? 0}` +
+          `\n• Đơn ứng tuyển được bảo toàn: ${impact.applicationsCount ?? 0}` +
+          `\n• Lịch phỏng vấn được bảo toàn: ${impact.interviewsCount ?? 0}` +
+          `\n• Cuộc hội thoại được bảo toàn: ${impact.conversationsCount ?? 0}` +
+          `\n• Đơn hàng & giao dịch được bảo toàn: ${(impact.featuredOrdersCount ?? 0) + (impact.jobPostingOrdersCount ?? 0)}`;
+      }
+    } catch (err) {
+      console.warn('Không thể tải thống kê ảnh hưởng:', err);
     }
+
+    const confirmed = await confirm({
+      title: 'Xóa doanh nghiệp',
+      message:
+        `Bạn có chắc chắn muốn xóa doanh nghiệp "${companyName}" khỏi hệ thống?\n\n` +
+        `Sau khi xác nhận:\n` +
+        `- Toàn bộ bài đăng tuyển dụng đang hoạt động sẽ được đóng.\n` +
+        `- Doanh nghiệp sẽ không còn xuất hiện công khai.\n` +
+        `- Recruiter thuộc doanh nghiệp không thể tiếp tục đăng hoặc quản lý tin tuyển dụng.\n` +
+        `- Đơn ứng tuyển, lịch phỏng vấn, hội thoại và lịch sử thanh toán sẽ được bảo toàn.\n\n` +
+        `Bạn có thể tra cứu doanh nghiệp trong danh sách đã xóa.` +
+        impactSummary,
+      confirmText: 'Xác nhận xóa mềm',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     try {
       setActionLoading(true);
       await deleteCompany(companyId);
-      showToast(`Đã xóa doanh nghiệp "${companyName}".`);
-      setCompanies(prev => prev.filter(c => c.id !== companyId));
+      showToast(`Đã xóa doanh nghiệp "${companyName}" và đóng toàn bộ tin tuyển dụng liên quan.`);
+      setCompanies((prev) =>
+        statusFilter === 'all'
+          ? prev.map((c) => (c.id === companyId ? { ...c, status: 'deleted' } : c))
+          : prev.filter((c) => c.id !== companyId)
+      );
       if (selectedCompany && selectedCompany.id === companyId) {
         setSelectedCompany(null);
       }
     } catch (err) {
       console.error('Delete error:', err);
       showToast(err.message || 'Lỗi khi xóa doanh nghiệp.', true);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Permanent Hard Delete Action (Conditional Purge)
+  const handleHardDelete = async (companyId, companyName) => {
+    try {
+      setActionLoading(true);
+      const impact = await getCompanyDeleteImpact(companyId);
+      if (impact && !impact.canHardDelete) {
+        const reasons = Array.isArray(impact.hardDeleteBlockReasons)
+          ? impact.hardDeleteBlockReasons.join(', ')
+          : 'dữ liệu nghiệp vụ/tài chính';
+        await dialogAlert({
+          title: 'Không thể xóa vĩnh viễn',
+          message: `Doanh nghiệp "${companyName}" vẫn còn dữ liệu cần bảo tồn (${reasons}). Hệ thống chỉ cho phép xóa mềm để đảm bảo toàn vẹn lịch sử.`,
+          variant: 'warning',
+        });
+        return;
+      }
+
+      const confirmed = await confirm({
+        title: 'Xóa vĩnh viễn doanh nghiệp',
+        message: `Doanh nghiệp "${companyName}" không còn đơn ứng tuyển, hội thoại hay giao dịch thanh toán nào. Bạn có chắc chắn muốn XÓA VĨNH VIỄN khỏi cơ sở dữ liệu? Hành động này không thể hoàn tác.`,
+        confirmText: 'Xóa vĩnh viễn',
+        cancelText: 'Hủy bỏ',
+        variant: 'danger',
+      });
+      if (!confirmed) return;
+
+      await hardDeleteCompany(companyId);
+      showToast(`Đã xóa vĩnh viễn doanh nghiệp "${companyName}".`);
+      setCompanies((prev) => prev.filter((c) => c.id !== companyId));
+      if (selectedCompany && selectedCompany.id === companyId) {
+        setSelectedCompany(null);
+      }
+    } catch (err) {
+      console.error('Hard delete error:', err);
+      showToast(err.message || 'Không thể xóa vĩnh viễn doanh nghiệp.', true);
     } finally {
       setActionLoading(false);
     }
@@ -213,6 +292,7 @@ export default function CompanyManagementPage() {
               { id: 'all', label: 'Tất cả trạng thái', icon: 'corporate_fare' },
               { id: 'pending', label: 'Chờ kiểm duyệt', icon: 'pending_actions', isBadge: true },
               { id: 'approved', label: 'Đã phê duyệt', icon: 'verified' },
+              { id: 'deleted', label: 'Đã xóa', icon: 'delete_sweep' },
             ].map(tab => (
               <button
                 key={tab.id}
@@ -263,8 +343,7 @@ export default function CompanyManagementPage() {
 
         {/* Membership Tier Filter Pills */}
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#f2f3ff]">
-          <span className="text-[11px] font-bold text-[#6e7977] uppercase tracking-wider mr-1 flex items-center gap-1">
-            <span className="material-symbols-outlined text-[15px] text-[#005c55]">stars</span>
+          <span className="text-[11px] font-bold text-[#6e7977] uppercase tracking-wider mr-1">
             Hạng thành viên:
           </span>
           {[
@@ -272,7 +351,8 @@ export default function CompanyManagementPage() {
             { id: 'bronze', label: 'Bronze (< 500k)' },
             { id: 'silver', label: 'Silver (500k - 2M)' },
             { id: 'gold', label: 'Gold (2M - 5M)' },
-            { id: 'platinum', label: 'Platinum VIP (5M+)' },
+            { id: 'platinum', label: 'Platinum VIP (5M - 10M)' },
+            { id: 'diamond', label: 'Diamond VIP (10M+)' },
           ].map((t) => (
             <button
               key={t.id}
@@ -298,144 +378,126 @@ export default function CompanyManagementPage() {
         <div className="overflow-x-auto">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center gap-3">
-              <div className="w-10 h-10 border-4 border-[#005c55] border-t-transparent rounded-full animate-spin" />
-              <p className="text-xs font-semibold text-[#6e7977]">Đang tải danh sách công ty từ máy chủ...</p>
+              <div className="w-8 h-8 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
+              <p className="text-xs font-semibold text-[#6e7977]">Đang tải danh sách doanh nghiệp...</p>
             </div>
           ) : companies.length === 0 ? (
-            <div className="py-16 text-center space-y-3">
+            <div className="py-16 text-center space-y-2">
               <span className="material-symbols-outlined text-[48px] text-[#cbd5e1]">business_center</span>
               <p className="text-sm font-bold text-[#131b2e]">Không tìm thấy doanh nghiệp nào</p>
               <p className="text-xs text-[#6e7977]">Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm</p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#eaedff] text-[#6e7977] uppercase tracking-wider font-semibold">
-                  <th className="pb-3 pl-2">Doanh Nghiệp</th>
-                  <th className="pb-3">Phân loại</th>
-                  <th className="pb-3">Hạng &amp; Chi tiêu</th>
-                  <th className="pb-3">Liên hệ</th>
-                  <th className="pb-3">Trạng thái</th>
-                  <th className="pb-3 text-right pr-2">Kiểm duyệt &amp; GPKD</th>
+                <tr className="border-b border-[#eaedff] text-[#6e7977] uppercase tracking-wider font-bold text-[11px]">
+                  <th className="pb-2.5 w-[26%]">Doanh nghiệp</th>
+                  <th className="pb-2.5 w-[16%]">Địa chỉ</th>
+                  <th className="pb-2.5 w-[9%]">Phân loại</th>
+                  <th className="pb-2.5 w-[13%]">Chi tiêu</th>
+                  <th className="pb-2.5 w-[18%]">Liên hệ</th>
+                  <th className="pb-2.5 w-[10%]">Trạng thái</th>
+                  <th className="pb-2.5 w-[8%] text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f2f3ff]">
-                {companies.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#f2f3ff]/40 transition-colors">
-                    {/* Company Info */}
-                    <td className="py-3.5 pl-2">
-                      <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-xl bg-[#f8fafc] border border-[#eaedff] overflow-hidden shrink-0 flex items-center justify-center">
-                          {c.logoUrl ? (
-                            <img src={c.logoUrl} alt={c.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="material-symbols-outlined text-[#005c55] text-[24px]">corporate_fare</span>
-                          )}
+                {companies.map((c) => {
+                  const address = c.addressDetail || c.address || c.province || c.location || '';
+                  return (
+                    <tr key={c.id} className="hover:bg-[#f2f3ff]/40 transition-colors">
+                      {/* Doanh nghiệp: logo + tên */}
+                      <td className="py-2.5 pr-3 max-w-0 overflow-hidden">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-lg bg-[#f8fafc] border border-[#eaedff] overflow-hidden shrink-0 flex items-center justify-center">
+                            {c.logoUrl ? (
+                              <img src={c.logoUrl} alt={c.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="material-symbols-outlined text-[#005c55] text-[18px]">corporate_fare</span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              className="font-bold text-[#131b2e] hover:text-[#005c55] cursor-pointer truncate text-[13px]"
+                              title={c.name}
+                              onClick={() => handleOpenDetail(c)}
+                            >
+                              {c.name}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#131b2e] text-sm hover:text-[#005c55] cursor-pointer" onClick={() => handleOpenDetail(c)}>
-                            {c.name}
-                          </p>
-                          <p className="text-[11px] text-[#6e7977] truncate max-w-xs">{c.description || 'Chưa cập nhật mô tả'}</p>
-                        </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Company Type */}
-                    <td className="py-3.5">
-                      <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                        c.companyType === 'big'
-                          ? 'bg-[#005c55]/10 text-[#005c55]'
-                          : 'bg-[#f1f5f9] text-[#475569]'
-                      }`}>
-                        {c.companyType === 'big' ? '🏢 Tập đoàn lớn' : '🏬 Vừa & Nhỏ'}
-                      </span>
-                    </td>
-
-                    {/* Membership Tier & Total Spending */}
-                    <td className="py-3.5">
-                      <div className="space-y-1">
-                        <CompanyTierBadge tier={c.membershipTier || 'bronze'} size="xs" />
-                        <p className="text-[11px] font-bold text-[#005c55]">
-                          {formatCurrency(c.totalSpending || 0)}
-                        </p>
-                      </div>
-                    </td>
-
-                    {/* Contact */}
-                    <td className="py-3.5">
-                      <div className="space-y-0.5">
-                        <p className="font-semibold text-[#131b2e]">{c.email || '—'}</p>
-                        <p className="text-[#6e7977]">{c.phone || '—'}</p>
-                      </div>
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3.5">
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 ${
-                        c.status === 'approved'
-                          ? 'bg-[#97f5cc]/60 text-[#00513a]'
-                          : 'bg-[#ffdad6] text-[#ba1a1a]'
-                      }`}>
-                        <span className="material-symbols-outlined text-[14px]">
-                          {c.status === 'approved' ? 'verified' : 'pending'}
+                      {/* Địa chỉ */}
+                      <td className="py-2.5 pr-3 max-w-0 overflow-hidden">
+                        <span className="text-[12px] text-[#6e7977] truncate block" title={address}>
+                          {address || '—'}
                         </span>
-                        {c.status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt'}
-                      </span>
-                    </td>
+                      </td>
 
-                    {/* Actions */}
-                    <td className="py-3.5 text-right pr-2">
-                      <div className="inline-flex items-center gap-1.5">
-                        {/* View Detail & License */}
+                      {/* Phân loại */}
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-lg text-[11px] font-bold ${
+                          c.companyType === 'big'
+                            ? 'bg-[#005c55]/10 text-[#005c55]'
+                            : 'bg-[#f1f5f9] text-[#475569]'
+                        }`}>
+                          {c.companyType === 'big' ? 'Lớn' : 'Nhỏ'}
+                        </span>
+                      </td>
+
+                      {/* Chi tiêu & Hạng */}
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-[12px] font-bold text-[#005c55]">
+                            {formatCurrency(c.totalSpending || 0)}
+                          </span>
+                          <CompanyTierBadge tier={c.membershipTier || 'bronze'} size="xs" />
+                        </div>
+                      </td>
+
+                      {/* Liên hệ */}
+                      <td className="py-2.5 pr-3 max-w-0 overflow-hidden">
+                        <p className="text-[12px] text-[#131b2e] truncate" title={[c.email, c.phone].filter(Boolean).join(' • ')}>
+                          {c.email || c.phone || '—'}
+                          {c.email && c.phone ? ` • ${c.phone}` : ''}
+                        </p>
+                      </td>
+
+                      {/* Trạng thái */}
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${
+                          c.status === 'approved'
+                            ? 'bg-[#97f5cc]/60 text-[#00513a]'
+                            : c.status === 'deleted'
+                              ? 'bg-slate-200 text-slate-700'
+                              : 'bg-[#ffdad6] text-[#ba1a1a]'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            c.status === 'approved'
+                              ? 'bg-[#00513a]'
+                              : c.status === 'deleted'
+                                ? 'bg-slate-600'
+                                : 'bg-[#ba1a1a]'
+                          }`} />
+                          {c.status === 'approved' ? 'Đã duyệt' : c.status === 'deleted' ? 'Đã xóa' : 'Chờ duyệt'}
+                        </span>
+                      </td>
+
+                      {/* Thao tác — chỉ Xem chi tiết */}
+                      <td className="py-2.5 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => handleOpenDetail(c)}
-                          title="Xem hồ sơ chi tiết & Giấy phép kinh doanh"
-                          className="px-3 py-1.5 bg-[#005c55]/10 hover:bg-[#005c55] text-[#005c55] hover:text-white rounded-xl font-bold text-xs transition-all flex items-center gap-1"
+                          className="px-2.5 py-1 bg-[#f2f3ff] hover:bg-[#005c55] hover:text-white text-[#131b2e] font-semibold rounded-lg text-[11px] transition-all cursor-pointer inline-flex items-center gap-1"
+                          title="Xem chi tiết doanh nghiệp"
                         >
-                          <span className="material-symbols-outlined text-[16px]">visibility</span>
-                          <span>Hồ sơ &amp; GPKD</span>
+                          <span className="material-symbols-outlined text-[14px]">visibility</span>
+                          Xem chi tiết
                         </button>
-
-                        {/* Quick Approve if pending */}
-                        {c.status === 'pending' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleApprove(c.id, c.name)}
-                            disabled={actionLoading}
-                            title="Phê duyệt ngay"
-                            className="px-3 py-1.5 bg-[#005c55] hover:bg-[#007952] text-white font-bold rounded-xl transition-all shadow-2xs flex items-center gap-1"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">check</span>
-                            <span>Duyệt</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleReject(c.id, c.name)}
-                            disabled={actionLoading}
-                            title="Hủy duyệt, đưa về chờ"
-                            className="px-2.5 py-1.5 bg-[#f1f5f9] hover:bg-[#ffdad6]/60 text-[#475569] hover:text-[#ba1a1a] font-bold rounded-xl transition-colors"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">undo</span>
-                          </button>
-                        )}
-
-                        {/* Delete */}
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(c.id, c.name)}
-                          disabled={actionLoading}
-                          title="Xóa công ty"
-                          className="p-1.5 text-[#ba1a1a] hover:bg-[#ffdad6]/50 rounded-xl transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">delete</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -477,17 +539,40 @@ export default function CompanyManagementPage() {
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-[#eaedff]">
             
             {/* Modal Header */}
-            <div className="relative p-6 sm:p-7 border-b border-[#eaedff] bg-gradient-to-r from-[#005c55]/10 via-[#005c55]/5 to-transparent">
+            {/* Modal Header */}
+            {selectedCompany.bannerUrl && (
+              <div
+                onClick={() => setPreviewImage(selectedCompany.bannerUrl)}
+                className="relative h-32 sm:h-40 w-full bg-slate-100 overflow-hidden cursor-pointer group shrink-0"
+                title="Nhấn để phóng to ảnh bìa"
+              >
+                <img
+                  src={selectedCompany.bannerUrl}
+                  alt={`Ảnh bìa ${selectedCompany.name}`}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
+                  <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+                  <span>Phóng to ảnh bìa</span>
+                </div>
+              </div>
+            )}
+
+            <div className={`relative p-6 sm:p-7 border-b border-[#eaedff] bg-gradient-to-r from-[#005c55]/10 via-[#005c55]/5 to-transparent ${selectedCompany.bannerUrl ? 'pt-5' : ''}`}>
               <button
                 type="button"
                 onClick={() => setSelectedCompany(null)}
-                className="absolute top-5 right-5 text-[#6e7977] hover:text-[#131b2e] p-1.5 rounded-full hover:bg-white/80 transition-all"
+                className="absolute top-5 right-5 text-[#6e7977] hover:text-[#131b2e] p-1.5 rounded-full hover:bg-white/80 transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[24px]">close</span>
               </button>
 
               <div className="flex items-start gap-4 pr-10">
-                <div className="w-16 h-16 rounded-2xl bg-white border border-[#eaedff] shadow-sm overflow-hidden shrink-0 flex items-center justify-center">
+                <div
+                  onClick={() => selectedCompany.logoUrl && setPreviewImage(selectedCompany.logoUrl)}
+                  className={`w-16 h-16 rounded-2xl bg-white border border-[#eaedff] shadow-sm overflow-hidden shrink-0 flex items-center justify-center ${selectedCompany.logoUrl ? 'cursor-pointer hover:ring-2 hover:ring-[#005c55]/30' : ''}`}
+                  title={selectedCompany.logoUrl ? 'Nhấn để phóng to logo' : ''}
+                >
                   {selectedCompany.logoUrl ? (
                     <img src={selectedCompany.logoUrl} alt={selectedCompany.name} className="w-full h-full object-cover" />
                   ) : (
@@ -506,7 +591,7 @@ export default function CompanyManagementPage() {
                       </span>
                       {selectedCompany.status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt'}
                     </span>
-                    <CompanyTierBadge tier={selectedCompany.membershipTier || 'bronze'} size="sm" />
+                    <CompanyTierBadge tier={selectedCompany.membershipTier || 'bronze'} size="sm" showIcon={false} />
                   </div>
 
                   <p className="text-xs text-[#6e7977]">
@@ -597,14 +682,26 @@ export default function CompanyManagementPage() {
 
                           {/* Link to Open Original */}
                           <div className="pt-3 flex items-center justify-between border-t border-[#eaedff] mt-3">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage(lic.fileUrl)}
-                              className="text-xs text-[#005c55] hover:underline font-bold inline-flex items-center gap-1"
-                            >
-                              <span className="material-symbols-outlined text-[15px]">fullscreen</span>
-                              Xem chi tiết
-                            </button>
+                            {isImage ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewImage(lic.fileUrl)}
+                                className="text-xs text-[#005c55] hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">fullscreen</span>
+                                Xem chi tiết
+                              </button>
+                            ) : (
+                              <a
+                                href={lic.fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs text-[#005c55] hover:underline font-bold inline-flex items-center gap-1"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">description</span>
+                                Xem tài liệu
+                              </a>
+                            )}
 
                             <a
                               href={lic.fileUrl}
@@ -641,6 +738,21 @@ export default function CompanyManagementPage() {
                     <span className="font-bold text-[#131b2e] text-sm mt-0.5 block">{selectedCompany.phone || '—'}</span>
                   </div>
                 </div>
+
+                <div className="p-4 bg-[#f8fafc] rounded-xl border border-[#eaedff] space-y-1.5">
+                  <span className="text-[#6e7977] block text-[11px] uppercase font-bold">
+                    Giới thiệu &amp; Mô tả doanh nghiệp
+                  </span>
+                  {selectedCompany.description ? (
+                    <div className="text-xs sm:text-sm text-[#3e4947] leading-relaxed">
+                      <RichTextViewer content={selectedCompany.description} />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#6e7977] italic">
+                      Doanh nghiệp chưa cập nhật mô tả giới thiệu.
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* === SECTION 3: ĐỊA CHỈ & CHI NHÁNH === */}
@@ -665,7 +777,44 @@ export default function CompanyManagementPage() {
                 )}
               </div>
 
-              {/* === SECTION 4: LIÊN KẾT & MẠNG XÃ HỘI === */}
+              {/* === SECTION 4: HÌNH ẢNH MÔI TRƯỜNG LÀM VIỆC & HOẠT ĐỘNG === */}
+              <div className="pt-6 pb-6 space-y-3">
+                <h3 className="text-sm font-bold text-[#131b2e] uppercase tracking-wider flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] text-[#005c55]">photo_library</span>
+                  Hình ảnh môi trường làm việc ({companyImages.length})
+                </h3>
+
+                {companyImages.length === 0 ? (
+                  <p className="text-xs text-[#6e7977] italic">Doanh nghiệp chưa tải lên hình ảnh hoạt động nào.</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {companyImages.map((img, idx) => {
+                      const imgUrl = img.url || img.imageUrl;
+                      if (!imgUrl) return null;
+                      return (
+                        <div
+                          key={img.id || idx}
+                          onClick={() => setPreviewImage(imgUrl)}
+                          className="relative aspect-16/10 rounded-xl overflow-hidden bg-slate-100 border border-[#eaedff] cursor-pointer group"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`Hình ảnh công ty #${idx + 1}`}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1">
+                            <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+                            <span>Phóng to</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* === SECTION 5: LIÊN KẾT & MẠNG XÃ HỘI === */}
               {companyLinks.length > 0 && (
                 <div className="pt-6 space-y-3">
                   <h3 className="text-sm font-bold text-[#131b2e] uppercase tracking-wider flex items-center gap-2">
@@ -682,7 +831,7 @@ export default function CompanyManagementPage() {
                         className="px-3 py-1.5 bg-[#f8fafc] hover:bg-[#eaedff] border border-[#eaedff] rounded-xl font-bold text-[#005c55] inline-flex items-center gap-1.5 transition-colors"
                       >
                         <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-                        <span>{l.tpye || 'Website'}: {l.link}</span>
+                        <span>{l.type || l.tpye || 'Website'}: {l.link}</span>
                       </a>
                     ))}
                   </div>
@@ -692,15 +841,27 @@ export default function CompanyManagementPage() {
 
             {/* Modal Footer Controls */}
             <div className="p-5 sm:p-6 bg-white border-t border-[#eaedff] flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => handleDelete(selectedCompany.id, selectedCompany.name)}
-                disabled={actionLoading}
-                className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-[#ba1a1a] rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5"
-              >
-                <span className="material-symbols-outlined text-[18px]">delete</span>
-                Xóa doanh nghiệp
-              </button>
+              {selectedCompany.status === 'deleted' ? (
+                <button
+                  type="button"
+                  onClick={() => handleHardDelete(selectedCompany.id, selectedCompany.name)}
+                  disabled={actionLoading}
+                  className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-[#ba1a1a] rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]">delete_forever</span>
+                  Xóa vĩnh viễn
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(selectedCompany.id, selectedCompany.name)}
+                  disabled={actionLoading}
+                  className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-[#ba1a1a] rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]">delete</span>
+                  Xóa doanh nghiệp
+                </button>
+              )}
 
               <div className="flex items-center gap-2.5">
                 <button
@@ -711,26 +872,28 @@ export default function CompanyManagementPage() {
                   Đóng
                 </button>
 
-                {selectedCompany.status === 'pending' ? (
-                  <button
-                    type="button"
-                    onClick={() => handleApprove(selectedCompany.id, selectedCompany.name)}
-                    disabled={actionLoading}
-                    className="px-6 py-2.5 bg-[#005c55] hover:bg-[#007952] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">verified</span>
-                    Phê duyệt doanh nghiệp
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleReject(selectedCompany.id, selectedCompany.name)}
-                    disabled={actionLoading}
-                    className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">undo</span>
-                    Hủy phê duyệt
-                  </button>
+                {selectedCompany.status !== 'deleted' && (
+                  selectedCompany.status === 'pending' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleApprove(selectedCompany.id, selectedCompany.name)}
+                      disabled={actionLoading}
+                      className="px-6 py-2.5 bg-[#005c55] hover:bg-[#007952] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">verified</span>
+                      Phê duyệt doanh nghiệp
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleReject(selectedCompany.id, selectedCompany.name)}
+                      disabled={actionLoading}
+                      className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">undo</span>
+                      Hủy phê duyệt
+                    </button>
+                  )
                 )}
               </div>
             </div>

@@ -33,7 +33,7 @@ export function useAiScores() {
    * Chấm điểm cho 1 hồ sơ ứng tuyển
    */
   const scoreOne = useCallback(
-    async (applicationId) => {
+    async (applicationId, forceRefresh = false) => {
       if (!applicationId) return null;
 
       setScoreState(applicationId, {
@@ -42,14 +42,14 @@ export function useAiScores() {
       });
 
       try {
-        const response = await applicationApi.scoreApplication(applicationId);
+        const response = await applicationApi.scoreApplication(applicationId, forceRefresh);
         const data = response?.data || response;
 
-        if (data.status === 'NO_TEXT') {
+        if (data.status === 'NO_TEXT' || data.status === 'INSUFFICIENT_DATA') {
           setScoreState(applicationId, {
             status: 'no_text',
             data,
-            error: data.summary || 'CV không đọc được văn bản',
+            error: data.summary || 'CV không đủ dữ liệu văn bản để chấm điểm',
           });
           return data;
         }
@@ -76,6 +76,33 @@ export function useAiScores() {
           status: 'failed',
           data: null,
           error: errorMessage,
+        });
+        return null;
+      }
+    },
+    [setScoreState]
+  );
+
+  /**
+   * Tải chi tiết kết quả đã lưu trong PostgreSQL khi người dùng bấm xem sau khi F5
+   */
+  const loadSavedScore = useCallback(
+    async (applicationId) => {
+      if (!applicationId) return null;
+      setScoreState(applicationId, { status: 'loading_detail', error: null });
+      try {
+        const response = await applicationApi.getSavedAiScore(applicationId);
+        const data = response?.data || response;
+        setScoreState(applicationId, {
+          status: data?.status === 'NO_TEXT' || data?.status === 'INSUFFICIENT_DATA' ? 'no_text' : 'success',
+          data,
+          error: null,
+        });
+        return data;
+      } catch (err) {
+        setScoreState(applicationId, {
+          status: 'failed',
+          error: err?.response?.data?.message || err?.message || 'Không thể tải báo cáo đã lưu',
         });
         return null;
       }
@@ -158,6 +185,7 @@ export function useAiScores() {
     scoreOne,
     scoreBatch,
     retryScore,
+    loadSavedScore,
     setScores,
   };
 }

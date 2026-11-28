@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { featurePackageApi, jobPostingOrderApi } from '../../../infrastructure/api';
 import { SUPPORT_EMAIL } from '../../../config/site';
+import { useDialog } from '../../../application/context/DialogContext';
 
 /**
  * PaymentResultPage - Trang hiển thị thông báo kết quả thanh toán dịch vụ (VNPAY)
@@ -9,6 +10,7 @@ import { SUPPORT_EMAIL } from '../../../config/site';
  * chức năng in biên nhận, và đếm ngược chuyển tiếp tự động.
  */
 export default function PaymentResultPage() {
+  const { alert: dialogAlert } = useDialog();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -182,11 +184,19 @@ export default function PaymentResultPage() {
       if (url) {
         window.location.href = url;
       } else {
-        alert('Không thể tạo liên kết thanh toán mới. Vui lòng thử lại sau.');
+        await dialogAlert({
+          title: 'Không thể thanh toán',
+          message: 'Không thể tạo liên kết thanh toán mới. Vui lòng thử lại sau.',
+          variant: 'warning',
+        });
       }
     } catch (err) {
       console.error('Lỗi thanh toán lại:', err);
-      alert('Không thể kết nối cổng thanh toán. Vui lòng quay lại danh sách đơn hàng.');
+      await dialogAlert({
+        title: 'Lỗi kết nối',
+        message: 'Không thể kết nối cổng thanh toán. Vui lòng quay lại danh sách đơn hàng.',
+        variant: 'error',
+      });
       navigate(isJobPostingPayment ? '/recruiter/jobs' : '/recruiter/orders');
     } finally {
       setRetrying(false);

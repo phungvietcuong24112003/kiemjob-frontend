@@ -1,16 +1,43 @@
 import React, { useState, useEffect } from 'react';
 import { adminApi, jobPostApi, jobPostingOrderApi } from '../../../infrastructure/api';
 import RichTextViewer from '../../components/editor/RichTextViewer';
+import { useDialog } from '../../../application/context/DialogContext';
 
-const LABEL_VIETNAMESE = {
-  JOB_SCAM: 'Dấu hiệu lừa đảo tuyển dụng',
-  UPFRONT_FEE_REQUEST: 'Yêu cầu nộp phí / cọc tiền',
-  GAMBLING_BETTING: 'Cờ bạc / Cá cược / Game bài',
-  PYRAMID_MULTI_LEVEL: 'Mô hình đa cấp / Kim tự tháp',
-  HIGH_SALARY_LOW_SKILL: 'Việc nhẹ lương cao bất thường',
-  IDENTITY_DOCUMENT_RETENTION: 'Giữ giấy tờ tùy thân',
-  ANONYMOUS_RECRUITER: 'Doanh nghiệp ẩn danh / mập mờ',
+const MODERATION_LABELS = {
+  UPFRONT_FEE_REQUEST: {
+    name: 'Yêu cầu đóng phí',
+    description: 'Yêu cầu ứng viên nộp tiền cọc, phí hồ sơ, đồng phục',
+  },
+  JOB_SCAM: {
+    name: 'Lừa đảo tuyển dụng',
+    description: 'Dấu hiệu lừa đảo, giả mạo doanh nghiệp, làm nhiệm vụ nạp tiền hoàn tiền',
+  },
+  PYRAMID_INVEST: {
+    name: 'Đa cấp / đầu tư',
+    description: 'Dấu hiệu đa cấp biến tướng hoặc đầu tư bất thường',
+  },
+  TOXIC_CONTENT: {
+    name: 'Nội dung độc hại',
+    description: 'Nội dung phản cảm, vi phạm pháp luật hoặc đạo đức',
+  },
+  DISCRIMINATION: {
+    name: 'Phân biệt đối xử',
+    description: 'Phân biệt giới tính, vùng miền, tuổi tác',
+  },
+  SPAM_ADS: {
+    name: 'Quảng cáo spam',
+    description: 'Quảng cáo rác, spam dịch vụ, không tuyển dụng thực',
+  },
 };
+
+const ORDERED_LABEL_KEYS = [
+  'UPFRONT_FEE_REQUEST',
+  'JOB_SCAM',
+  'PYRAMID_INVEST',
+  'TOXIC_CONTENT',
+  'DISCRIMINATION',
+  'SPAM_ADS',
+];
 
 const getRiskLabels = (mod) => {
   if (!mod?.result?.results) return [];
@@ -19,9 +46,8 @@ const getRiskLabels = (mod) => {
     .filter(([_, val]) => val?.prediction === 1)
     .map(([key, val]) => ({
       code: key,
-      name: LABEL_VIETNAMESE[key] || key,
+      name: MODERATION_LABELS[key]?.name || key,
       probability: val?.probability,
-      threshold: val?.threshold,
     }));
 };
 
@@ -35,10 +61,14 @@ const formatWorkingMode = (mode) => {
 };
 
 export default function PostJobManagementPage() {
+  const { confirm } = useDialog();
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'draft', 'open', 'closed'
+  const [sortBy, setSortBy] = useState('newest'); // 'newest', 'oldest', 'approved_first', 'pending_first', 'closed_first'
   const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [toastMsg, setToastMsg] = useState(null);
 
   // Tab chính: Quản lý tin ('jobs') hoặc Đối soát thanh toán ('reconciliation')
@@ -151,15 +181,11 @@ export default function PostJobManagementPage() {
     setActionLoadingId(job.id);
     try {
       await jobPostingOrderApi.moderateJobPost(job.id, 'APPROVED');
-      if (job.postingType === 'PAID') {
-        showToast(`Đã duyệt tin "${job.title}". Đơn hàng chờ thanh toán đã được tạo tự động cho Nhà tuyển dụng!`);
-      } else {
-        showToast(`Đã duyệt và công khai tin miễn phí "${job.title}"!`);
+      showToast(`Đã duyệt và công khai tin tuyển dụng "${job.title}" thành công!`);
+      if (selectedJob && selectedJob.id === job.id) {
+        handleCloseJobDetail();
       }
       await fetchJobs();
-      if (selectedJob && selectedJob.id === job.id) {
-        setSelectedJob((prev) => prev ? { ...prev, moderationStatus: 'APPROVED' } : null);
-      }
     } catch (err) {
       console.error('Lỗi khi duyệt tin:', err);
       showToast(err?.response?.data?.message || 'Không thể phê duyệt tin', 'error');
@@ -245,24 +271,11 @@ export default function PostJobManagementPage() {
           ? `Đã đóng/từ chối tin tuyển dụng "${title}"`
           : `Đã chuyển tin "${title}" về trạng thái chờ duyệt`
       );
+      if (selectedJob && selectedJob.id === id) {
+        handleCloseJobDetail();
+      }
       // Refresh list
       await fetchJobs();
-      if (selectedJob && selectedJob.id === id) {
-        setSelectedJob((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: newStatus,
-                latestModeration: prev.latestModeration
-                  ? {
-                      ...prev.latestModeration,
-                      moderationStatus: newStatus === 'open' ? 'approved' : 'rejected',
-                    }
-                  : prev.latestModeration,
-              }
-            : null
-        );
-      }
     } catch (err) {
       console.error('Error updating job status:', err);
       showToast(err?.response?.data?.message || 'Có lỗi xảy ra khi cập nhật trạng thái', 'error');
@@ -296,9 +309,14 @@ export default function PostJobManagementPage() {
   };
 
   const handleDeleteJob = async (id, title) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn tin tuyển dụng "${title}"?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Xóa tin tuyển dụng',
+      message: `Bạn có chắc chắn muốn xóa vĩnh viễn tin tuyển dụng "${title}"?`,
+      confirmText: 'Xóa tin',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     setActionLoadingId(id);
     try {
       await adminApi.deleteJobPost(id);
@@ -333,9 +351,9 @@ export default function PostJobManagementPage() {
   const renderAiModerationBadge = (mod) => {
     if (!mod) {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#f2f3ff] text-[#6e7977] inline-flex items-center gap-1 border border-[#eaedff]">
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#f2f3ff] text-[#6e7977] inline-flex items-center gap-1 border border-[#eaedff]">
           <span className="material-symbols-outlined text-[13px]">hourglass_empty</span>
-          Chưa quét AI
+          Chưa phân tích AI
         </span>
       );
     }
@@ -344,31 +362,32 @@ export default function PostJobManagementPage() {
     if (status === 'passed') {
       return (
         <span
-          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#97f5cc]/60 text-[#00513a] inline-flex items-center gap-1 border border-[#7bd8b1]/50"
-          title="AI không phát hiện dấu hiệu rủi ro"
+          className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#e6fbf2] text-[#00513a] inline-flex items-center gap-1 border border-[#a3e9c9]"
+          title="Không phát hiện dấu hiệu bất thường trên cả 6 nhóm vi phạm"
         >
-          <span className="material-symbols-outlined text-[13px]">verified</span>
-          An toàn (AI)
+          <span className="material-symbols-outlined text-[13px] text-[#007952]">check_circle</span>
+          Không phát hiện bất thường
         </span>
       );
     }
 
     if (status === 'pending_review') {
       const risks = getRiskLabels(mod);
+      const count = risks.length;
       return (
         <span
-          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ffdad6] text-[#ba1a1a] inline-flex items-center gap-1 border border-[#ffb4ab]"
-          title={risks.map((r) => r.name).join(', ') || 'AI phát hiện rủi ro'}
+          className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#ffdad6] text-[#ba1a1a] inline-flex items-center gap-1 border border-[#ffb4ab]"
+          title={risks.map((r) => r.name).join(', ') || 'AI phát hiện dấu hiệu cần kiểm tra'}
         >
           <span className="material-symbols-outlined text-[13px]">warning</span>
-          Cảnh báo ({risks.length > 0 ? `${risks.length} rủi ro` : 'Rủi ro'})
+          Cần kiểm tra ({count > 0 ? `${count} vi phạm` : 'Nghi vấn'})
         </span>
       );
     }
 
     if (status === 'approved') {
       return (
-        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 inline-flex items-center gap-1 border border-blue-200">
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 inline-flex items-center gap-1 border border-blue-200">
           <span className="material-symbols-outlined text-[13px]">task_alt</span>
           Đã phê duyệt
         </span>
@@ -377,7 +396,7 @@ export default function PostJobManagementPage() {
 
     if (status === 'rejected') {
       return (
-        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-800 inline-flex items-center gap-1 border border-red-200">
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-red-50 text-red-800 inline-flex items-center gap-1 border border-red-200">
           <span className="material-symbols-outlined text-[13px]">block</span>
           Đã từ chối
         </span>
@@ -387,17 +406,17 @@ export default function PostJobManagementPage() {
     if (status === 'error') {
       return (
         <span
-          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#fff2f0] text-[#ba1a1a] inline-flex items-center gap-1 border border-[#ffccc7]"
-          title={mod?.result?.error || 'Lỗi kiểm duyệt AI - Quản trị viên cần xử lý thủ công'}
+          className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#fff2f0] text-[#ba1a1a] inline-flex items-center gap-1 border border-[#ffccc7]"
+          title={mod?.result?.error || 'Lỗi kết nối AI Moderation Service - Cần duyệt thủ công'}
         >
           <span className="material-symbols-outlined text-[13px] text-[#cf1322]">error</span>
-          Lỗi quét AI (Duyệt thủ công)
+          Lỗi phân tích AI (Duyệt thủ công)
         </span>
       );
     }
 
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 inline-flex items-center gap-1 border border-gray-200">
+      <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 inline-flex items-center gap-1 border border-gray-200">
         <span className="material-symbols-outlined text-[13px]">help_outline</span>
         {status || 'Chưa rõ'}
       </span>
@@ -437,15 +456,72 @@ export default function PostJobManagementPage() {
     );
   };
 
-  const filteredJobs = jobs.filter((job) => {
-    const q = searchTerm.toLowerCase().trim();
-    if (!q) return true;
-    return (
-      (job.title && job.title.toLowerCase().includes(q)) ||
-      (job.companyName && job.companyName.toLowerCase().includes(q)) ||
-      (job.categoryName && job.categoryName.toLowerCase().includes(q))
-    );
-  });
+  const now = new Date();
+
+  const formatDate = (val) => {
+    if (!val) return '—';
+    try {
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return '—';
+      return d.toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    } catch {
+      return '—';
+    }
+  };
+
+  const isExpired = (job) => {
+    const raw = job.applicationDeadline || job.expirationDate || job.expiredAt || job.closedAt;
+    if (!raw) return false;
+    const exp = new Date(raw);
+    if (isNaN(exp.getTime())) return false;
+    // Nếu là YYYY-MM-DD (hạn chót), hết hạn sau cuối ngày đó
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      exp.setHours(23, 59, 59, 999);
+    }
+    return exp < now;
+  };
+
+  const filteredJobs = jobs
+    .filter((job) => {
+      const q = searchTerm.toLowerCase().trim();
+      if (!q) return true;
+      return (
+        (job.title && job.title.toLowerCase().includes(q)) ||
+        (job.companyName && job.companyName.toLowerCase().includes(q)) ||
+        (job.categoryName && job.categoryName.toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) => {
+      const getTime = (item) => new Date(item.postedAt || item.createdAt || 0).getTime();
+      const getGroupRank = (item) => {
+        const st = (item.status || '').toLowerCase();
+        const mod = (item.moderationStatus || '').toUpperCase();
+        const isApproved = st === 'open' || mod === 'APPROVED';
+        const isClosed = st === 'closed' || mod === 'REJECTED' || mod === 'SUSPENDED';
+        if (sortBy === 'approved_first') return isApproved ? 0 : isClosed ? 2 : 1;
+        if (sortBy === 'pending_first') return !isApproved && !isClosed ? 0 : isApproved ? 1 : 2;
+        if (sortBy === 'closed_first') return isClosed ? 0 : !isApproved ? 1 : 2;
+        return 0;
+      };
+
+      if (sortBy === 'oldest') {
+        const diff = getTime(a) - getTime(b);
+        return diff !== 0 ? diff : (a.id || 0) - (b.id || 0);
+      }
+      if (sortBy === 'approved_first' || sortBy === 'pending_first' || sortBy === 'closed_first') {
+        const rankDiff = getGroupRank(a) - getGroupRank(b);
+        if (rankDiff !== 0) return rankDiff;
+      }
+      const diff = getTime(b) - getTime(a);
+      return diff !== 0 ? diff : (b.id || 0) - (a.id || 0);
+    });
+
+  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
+  const paginatedJobs = filteredJobs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="space-y-6">
@@ -514,7 +590,7 @@ export default function PostJobManagementPage() {
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
+                onClick={() => { setStatusFilter(tab.id); setCurrentPage(1); }}
                 className={`px-3 py-1.5 rounded-lg text-[13px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                   statusFilter === tab.id
                     ? 'bg-white text-[#005c55] shadow-sm'
@@ -526,18 +602,33 @@ export default function PostJobManagementPage() {
             ))}
           </div>
 
-          {/* Search Bar */}
-          <div className="relative flex-1 sm:max-w-xs">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#6e7977] text-[18px]">
-              search
-            </span>
-            <input
-              type="text"
-              placeholder="Tìm theo tiêu đề, công ty..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-[#f2f3ff] rounded-lg text-[13px] text-[#131b2e] outline-none border border-transparent focus:border-[#005c55] transition-colors"
-            />
+          {/* Search Bar & Sort */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 sm:max-w-lg justify-end">
+            <select
+              value={sortBy}
+              onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }}
+              className="px-3 py-1.5 bg-[#f2f3ff] rounded-lg text-[13px] font-semibold text-[#131b2e] outline-none border border-transparent focus:border-[#005c55] cursor-pointer"
+              title="Sắp xếp danh sách"
+            >
+              <option value="newest">Mới nhất (Thời gian)</option>
+              <option value="oldest">Cũ nhất (Thời gian)</option>
+              <option value="approved_first">Ưu tiên: Đã duyệt</option>
+              <option value="pending_first">Ưu tiên: Chưa duyệt</option>
+              <option value="closed_first">Ưu tiên: Đã đóng</option>
+            </select>
+
+            <div className="relative flex-1 sm:max-w-xs">
+              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#6e7977] text-[18px]">
+                search
+              </span>
+              <input
+                type="text"
+                placeholder="Tìm theo tiêu đề, công ty..."
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                className="w-full pl-9 pr-3 py-1.5 bg-[#f2f3ff] rounded-lg text-[13px] text-[#131b2e] outline-none border border-transparent focus:border-[#005c55] transition-colors"
+              />
+            </div>
           </div>
         </div>
 
@@ -555,76 +646,101 @@ export default function PostJobManagementPage() {
               <p className="text-[11px] mt-0.5">Thử đổi điều kiện tìm kiếm hoặc tab trạng thái.</p>
             </div>
           ) : (
-            <table className="w-full text-left text-[13px] sm:text-[14px]">
+            <table className="w-full min-w-[1020px] text-left text-[13px] sm:text-[14px]">
               <thead>
-                <tr className="border-b border-[#eaedff] text-[#6e7977] uppercase tracking-wider font-bold text-[12px]">
-                  <th className="pb-3">Tiêu đề tin tuyển</th>
-                  <th className="pb-3">Doanh nghiệp</th>
-                  <th className="pb-3">Loại tin</th>
-                  <th className="pb-3">Ngành nghề</th>
-                  <th className="pb-3">Mức lương</th>
-                  <th className="pb-3">Kiểm duyệt AI</th>
-                  <th className="pb-3">Trạng thái</th>
-                  <th className="pb-3 text-right">Thao tác</th>
+                <tr className="border-b border-[#eaedff] text-[#6e7977] uppercase tracking-wider font-bold text-[11px]">
+                  <th className="pb-3 w-[4%] text-center">STT</th>
+                  <th className="pb-3 w-[21%]">Tiêu đề tin tuyển</th>
+                  <th className="pb-3 w-[14%]">Doanh nghiệp</th>
+                  <th className="pb-3 w-[11%]">Địa chỉ</th>
+                  <th className="pb-3 w-[10%]">Ngành nghề</th>
+                  <th className="pb-3 w-[10%]">Mức lương</th>
+                  <th className="pb-3 w-[9%]">Ngày đăng</th>
+                  <th className="pb-3 w-[9%]">Hết hạn</th>
+                  <th className="pb-3 w-[7%]">Trạng thái</th>
+                  <th className="pb-3 w-[5%] text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f2f3ff]">
-                {filteredJobs.map((job) => {
-                  const isActioning = actionLoadingId === job.id;
-                  const isModerating = moderatingJobId === job.id;
+                {paginatedJobs.map((job, idx) => {
+                  const stt = (currentPage - 1) * pageSize + idx + 1;
+                  const expired = isExpired(job);
                   return (
-                    <tr key={job.id} className="hover:bg-[#f2f3ff]/50 transition-colors">
-                      <td className="py-3.5 pr-2">
+                    <tr
+                      key={job.id}
+                      className={`transition-colors ${
+                        job.isFeatured || job.is_featured
+                          ? 'bg-amber-50/80 hover:bg-amber-100/70 border-l-4 border-l-amber-400'
+                          : 'hover:bg-[#f2f3ff]/50'
+                      }`}
+                    >
+                      {/* STT */}
+                      <td className="py-3 pr-2 text-center text-[12px] font-bold text-[#6e7977]">
+                        {stt}
+                      </td>
+                      {/* Tiêu đề */}
+                      <td className="py-3 pr-3 max-w-0 overflow-hidden">
                         <div
-                          className="font-bold text-[#131b2e] hover:text-[#005c55] cursor-pointer"
+                          className="font-bold text-[#131b2e] hover:text-[#005c55] cursor-pointer truncate"
                           onClick={() => handleOpenJobDetail(job)}
+                          title={job.title}
                         >
-                          {job.title}
+                          <span className="truncate">{job.title}</span>
                         </div>
-                        <div className="text-[10px] text-[#6e7977] flex items-center gap-2 mt-0.5 flex-wrap">
-                          <span>Hình thức: {formatWorkingMode(job.workingMode)}</span>
-                          <span>•</span>
-                          <span>Chỉ tiêu: {job.vacancies || 1} người</span>
-                          {job.location && (
-                            <>
-                              <span>•</span>
-                              <span className="inline-flex items-center gap-0.5 text-[#005c55] font-semibold">
-                                <span className="material-symbols-outlined text-[12px]">location_on</span>
-                                {job.location}
-                              </span>
-                            </>
+                        <div className="text-[10px] text-[#6e7977] flex items-center gap-1 mt-0.5 overflow-hidden">
+                          <span className="truncate shrink-0">{formatWorkingMode(job.workingMode)}</span>
+                          {job.vacancies && <><span className="shrink-0">•</span><span className="shrink-0">{job.vacancies} người</span></>}
+                          {expired && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px] shrink-0 ml-1">
+                              <span className="material-symbols-outlined text-[11px]">event_busy</span>
+                              Hết hạn
+                            </span>
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 text-[#3e4947] font-medium">
-                        {job.companyName || 'Công ty ẩn'}
-                      </td>
-                      <td className="py-3.5 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          job.postingType === 'PAID'
-                            ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                            : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        }`}>
-                          {job.postingType === 'PAID' ? 'PAID' : 'FREE'}
+                      {/* Doanh nghiệp */}
+                      <td className="py-3 pr-3 max-w-0 overflow-hidden">
+                        <span
+                          className="text-[#3e4947] font-medium truncate block"
+                          title={job.companyName}
+                        >
+                          {job.companyName || 'Công ty ẩn'}
                         </span>
-                        {job.postingType === 'PAID' && job.durationDays && (
-                          <span className="text-[10px] text-slate-500 block mt-0.5">
-                            {job.durationDays} ngày
-                          </span>
-                        )}
                       </td>
-                      <td className="py-3.5 text-[#005c55] font-semibold">
-                        {job.categoryName || 'Chung'}
+                      {/* Địa chỉ */}
+                      <td className="py-3 pr-3 max-w-0 overflow-hidden">
+                        <span
+                          className="text-[#6e7977] text-[12px] truncate block"
+                          title={job.location || job.address || job.province || ''}
+                        >
+                          {job.location || job.address || job.province || '—'}
+                        </span>
                       </td>
-                      <td className="py-3.5 font-bold text-[#005c55] whitespace-nowrap">
+                      {/* Ngành nghề */}
+                      <td className="py-3 pr-3 max-w-0 overflow-hidden">
+                        <span
+                          className="text-[#005c55] font-semibold text-[12px] truncate block"
+                          title={job.categoryName}
+                        >
+                          {job.categoryName || 'Chung'}
+                        </span>
+                      </td>
+                      {/* Mức lương */}
+                      <td className="py-3 pr-3 font-bold text-[#005c55] text-[12px] whitespace-nowrap">
                         {formatSalary(job.salaryMin, job.salaryMax)}
                       </td>
-                      <td className="py-3.5 whitespace-nowrap">
-                        {renderAiModerationBadge(job.latestModeration)}
+                      {/* Ngày đăng tin */}
+                      <td className="py-3 pr-3 text-[#3e4947] text-[12px] whitespace-nowrap">
+                        {job.postedAt ? formatDate(job.postedAt) : <span className="text-[#6e7977] italic">Chưa đăng</span>}
                       </td>
-                      <td className="py-3.5 whitespace-nowrap">
+                      {/* Ngày hết hạn */}
+                      <td className={`py-3 pr-3 text-[12px] whitespace-nowrap ${expired ? 'text-rose-600 font-semibold' : 'text-[#3e4947]'}`}>
+                        {formatDate(job.applicationDeadline || job.expirationDate)}
+                      </td>
+                      {/* Trạng thái */}
+                      <td className="py-3 pr-3 whitespace-nowrap">
                         <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
                             job.status === 'open'
                               ? 'bg-[#97f5cc]/60 text-[#00513a]'
                               : job.status === 'draft'
@@ -632,51 +748,23 @@ export default function PostJobManagementPage() {
                               : 'bg-[#ffdad6] text-[#ba1a1a]'
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              job.status === 'open'
-                                ? 'bg-[#00513a]'
-                                : job.status === 'draft'
-                                ? 'bg-[#ff8f00]'
-                                : 'bg-[#ba1a1a]'
-                            }`}
-                          />
-                          {job.status === 'open'
-                            ? 'Đang tuyển (Công khai)'
-                            : job.status === 'draft'
-                            ? 'Chờ duyệt'
-                            : 'Đã đóng'}
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            job.status === 'open' ? 'bg-[#00513a]' : job.status === 'draft' ? 'bg-[#ff8f00]' : 'bg-[#ba1a1a]'
+                          }`} />
+                          {job.status === 'open' ? 'Công khai' : job.status === 'draft' ? 'Chờ duyệt' : 'Đã đóng'}
                         </span>
                       </td>
-                      <td className="py-3.5 text-right whitespace-nowrap space-x-1.5">
+                      {/* Thao tác — chỉ Chi tiết */}
+                      <td className="py-3 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => handleOpenJobDetail(job)}
-                          className="px-2.5 py-1 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] font-semibold rounded-lg text-[11px] transition-colors cursor-pointer"
-                          title="Xem toàn bộ thông tin & chi tiết bài viết"
+                          className="px-2.5 py-1 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] font-semibold rounded-lg text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1"
+                          title="Xem chi tiết & duyệt / từ chối tin"
                         >
+                          <span className="material-symbols-outlined text-[14px]">open_in_new</span>
                           Chi tiết
                         </button>
-                        {job.status !== 'open' && (
-                          <button
-                            type="button"
-                            disabled={isActioning || isModerating}
-                            onClick={() => handleApproveJob(job)}
-                            className="px-2.5 py-1 bg-[#005c55] hover:bg-[#007952] disabled:opacity-50 text-white font-bold rounded-lg text-[11px] transition-colors cursor-pointer"
-                          >
-                            Duyệt tin
-                          </button>
-                        )}
-                        {job.status !== 'closed' && (
-                          <button
-                            type="button"
-                            disabled={isActioning || isModerating}
-                            onClick={() => handleOpenRejectModal(job)}
-                            className="px-2.5 py-1 bg-[#ffdad6]/80 hover:bg-[#ffdad6] disabled:opacity-50 text-[#ba1a1a] font-bold rounded-lg text-[11px] transition-colors cursor-pointer"
-                          >
-                            Từ chối
-                          </button>
-                        )}
                       </td>
                     </tr>
                   );
@@ -685,6 +773,92 @@ export default function PostJobManagementPage() {
             </table>
           )}
         </div>
+
+        {/* ── Phân trang ── */}
+        {!loading && filteredJobs.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#eaedff] text-xs">
+            {/* Thông tin tổng & chọn số bài/trang */}
+            <div className="flex items-center gap-3 text-[#6e7977]">
+              <span>
+                Hiển thị{' '}
+                <strong className="text-[#131b2e]">
+                  {Math.min((currentPage - 1) * pageSize + 1, filteredJobs.length)}–
+                  {Math.min(currentPage * pageSize, filteredJobs.length)}
+                </strong>{' '}
+                / <strong className="text-[#131b2e]">{filteredJobs.length}</strong> tin
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                className="px-2 py-1 rounded-lg border border-[#eaedff] bg-[#f2f3ff] text-[#131b2e] font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value={15}>15 / trang</option>
+                <option value={20}>20 / trang</option>
+                <option value={50}>50 / trang</option>
+              </select>
+            </div>
+
+            {/* Nút trang */}
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                  title="Trang đầu"
+                >
+                  <span className="material-symbols-outlined text-[16px]">first_page</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
+                  .reduce((acc, p, idx, arr) => {
+                    if (idx > 0 && p - arr[idx - 1] > 1) acc.push('…');
+                    acc.push(p);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === '…' ? (
+                      <span key={`ellipsis-${idx}`} className="px-1.5 text-[#6e7977]">…</span>
+                    ) : (
+                      <button
+                        key={item}
+                        onClick={() => setCurrentPage(item)}
+                        className={`w-7 h-7 rounded-lg text-[12px] font-bold transition-colors cursor-pointer ${
+                          currentPage === item
+                            ? 'bg-[#005c55] text-white shadow-sm'
+                            : 'hover:bg-[#eaedff] text-[#131b2e]'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                  title="Trang cuối"
+                >
+                  <span className="material-symbols-outlined text-[16px]">last_page</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       ) : (
       /* Bảng Đối soát tài chính */
@@ -774,6 +948,92 @@ export default function PostJobManagementPage() {
             </table>
           )}
         </div>
+
+        {/* ── Phân trang ── */}
+        {!loading && filteredJobs.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#eaedff] text-xs">
+            {/* Thông tin tổng & chọn số bài/trang */}
+            <div className="flex items-center gap-3 text-[#6e7977]">
+              <span>
+                Hiển thị{' '}
+                <strong className="text-[#131b2e]">
+                  {Math.min((currentPage - 1) * pageSize + 1, filteredJobs.length)}–
+                  {Math.min(currentPage * pageSize, filteredJobs.length)}
+                </strong>{' '}
+                / <strong className="text-[#131b2e]">{filteredJobs.length}</strong> tin
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                className="px-2 py-1 rounded-lg border border-[#eaedff] bg-[#f2f3ff] text-[#131b2e] font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value={15}>15 / trang</option>
+                <option value={20}>20 / trang</option>
+                <option value={50}>50 / trang</option>
+              </select>
+            </div>
+
+            {/* Nút trang */}
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                  title="Trang đầu"
+                >
+                  <span className="material-symbols-outlined text-[16px]">first_page</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
+                  .reduce((acc, p, idx, arr) => {
+                    if (idx > 0 && p - arr[idx - 1] > 1) acc.push('…');
+                    acc.push(p);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === '…' ? (
+                      <span key={`ellipsis-${idx}`} className="px-1.5 text-[#6e7977]">…</span>
+                    ) : (
+                      <button
+                        key={item}
+                        onClick={() => setCurrentPage(item)}
+                        className={`w-7 h-7 rounded-lg text-[12px] font-bold transition-colors cursor-pointer ${
+                          currentPage === item
+                            ? 'bg-[#005c55] text-white shadow-sm'
+                            : 'hover:bg-[#eaedff] text-[#131b2e]'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
+                  title="Trang cuối"
+                >
+                  <span className="material-symbols-outlined text-[16px]">last_page</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       )}
 
@@ -854,16 +1114,20 @@ export default function PostJobManagementPage() {
 
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-6 text-xs">
-              {/* 1. KHỐI TRỢ LÝ AI KIỂM DUYỆT NỘI DUNG */}
-              <div className="p-5 rounded-2xl border border-[#eaedff] bg-gradient-to-br from-[#f8f9ff] via-white to-[#f0f7ff] shadow-xs space-y-3">
-                <div className="flex items-center justify-between flex-wrap gap-3">
+              {/* 1. KHU VỰC: KẾT QUẢ KIỂM DUYỆT BẰNG AI */}
+              <div className="p-5 rounded-2xl border border-[#eaedff] bg-gradient-to-br from-[#f8f9ff] via-white to-[#f0f7ff] shadow-xs space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-[#eaedff]">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-xl bg-[#005c55] text-white flex items-center justify-center shadow-xs">
                       <span className="material-symbols-outlined text-[20px]">smart_toy</span>
                     </div>
                     <div>
-                      <h4 className="font-extrabold text-sm text-[#131b2e]">Kết Quả Kiểm Duyệt AI (Groq AI Moderation)</h4>
-                      <p className="text-[11px] text-[#6e7977]">Tự động phân tích các rủi ro lừa đảo, cọc tiền, đa cấp trong tiêu đề & mô tả công việc.</p>
+                      <h4 className="font-extrabold text-sm uppercase tracking-wider text-[#131b2e]">
+                        KẾT QUẢ KIỂM DUYỆT BẰNG AI
+                      </h4>
+                      <p className="text-[11px] text-[#6e7977]">
+                        Hệ thống AI Moderation Service phân loại tự động 6 nhóm vi phạm nội dung tuyển dụng.
+                      </p>
                     </div>
                   </div>
 
@@ -874,97 +1138,48 @@ export default function PostJobManagementPage() {
                       disabled={moderatingJobId === selectedJob.id}
                       onClick={() => handleRunAiCheck(selectedJob.id)}
                       className="px-3 py-1.5 bg-white hover:bg-[#eaedff] border border-[#eaedff] text-[#005c55] font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-2xs transition-all disabled:opacity-50 cursor-pointer"
+                      title="Gửi nội dung tới AI Service để phân tích lại"
                     >
                       <span className={`material-symbols-outlined text-[15px] ${moderatingJobId === selectedJob.id ? 'animate-spin' : ''}`}>
-                        {moderatingJobId === selectedJob.id ? 'refresh' : 'auto_fix_high'}
+                        refresh
                       </span>
                       {moderatingJobId === selectedJob.id ? 'Đang phân tích...' : 'Chạy lại kiểm duyệt'}
                     </button>
                   </div>
                 </div>
 
-                {/* Chi tiết phân tích AI */}
+                {/* Chi tiết phân tích AI & Bảng 6 nhãn */}
                 {(() => {
                   const mod = selectedJob.latestModeration;
+
                   if (!mod) {
                     return (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center gap-2 text-[11px]">
-                        <span className="material-symbols-outlined text-[16px] text-amber-600">info</span>
-                        <span>Bài đăng này chưa được quét qua hệ thống AI. Bạn có thể nhấn <strong>"Quét lại bằng AI"</strong> để phân tích rủi ro ngay.</span>
-                      </div>
-                    );
-                  }
-
-                  const risks = getRiskLabels(mod);
-                  if (risks.length > 0) {
-                    return (
-                      <div className="p-4 rounded-xl bg-[#fff2f0] border border-[#ffccc7] text-[#ba1a1a] space-y-2.5">
-                        <div className="flex items-center gap-2 font-bold text-xs text-[#cf1322]">
-                          <span className="material-symbols-outlined text-[18px]">warning</span>
-                          <span>CẢNH BÁO: AI phát hiện {risks.length} dấu hiệu rủi ro tiềm ẩn!</span>
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-slate-500 text-[18px]">info</span>
+                          <span>Bài đăng này chưa được quét qua hệ thống AI Moderation. Quản trị viên có thể chạy kiểm duyệt ngay.</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {risks.map((risk, idx) => (
-                            <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#ffccc7] flex items-center justify-between shadow-2xs">
-                              <div>
-                                <p className="font-bold text-xs text-[#cf1322]">{risk.name}</p>
-                                <p className="text-[10px] text-[#6e7977] font-mono">{risk.code}</p>
-                              </div>
-                              <div className="text-right">
-                                <span
-                                  className="px-2 py-0.5 rounded-md font-bold text-xs bg-[#ffdad6] text-[#ba1a1a]"
-                                  title="Độ tin cậy ước tính"
-                                >
-                                  {risk.probability != null ? `${(risk.probability * 100).toFixed(1)}%` : 'Cảnh báo'}
-                                </span>
-                                <p className="text-[9px] text-[#9e2a2b] mt-0.5">Độ tin cậy ước tính</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="text-[11px] text-[#8c1d1d] italic">
-                          * Khuyến nghị: Quản trị viên cần rà soát kỹ phần <strong>Mô tả công việc</strong> và <strong>Quyền lợi</strong> bên dưới trước khi đưa ra quyết định duyệt.
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (mod.moderationStatus === 'passed') {
-                    return (
-                      <div className="p-3 rounded-xl bg-[#e6fbf2] border border-[#7bd8b1] text-[#00513a] flex items-center gap-2.5 text-xs font-semibold">
-                        <span className="material-symbols-outlined text-[18px] text-[#007952]">verified</span>
-                        <span>Đã kiểm duyệt AI an toàn: Không phát hiện dấu hiệu lừa đảo tuyển dụng, đa cấp hay yêu cầu đóng phí trước.</span>
-                      </div>
-                    );
-                  }
-
-                  if (mod.moderationStatus === 'approved') {
-                    return (
-                      <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 flex items-center gap-2.5 text-xs font-semibold">
-                        <span className="material-symbols-outlined text-[18px] text-blue-600">task_alt</span>
-                        <span>Bài đăng này đã được Quản trị viên thẩm định và phê duyệt công khai.</span>
-                      </div>
-                    );
-                  }
-
-                  if (mod.moderationStatus === 'rejected') {
-                    return (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-center gap-2.5 text-xs font-semibold">
-                        <span className="material-symbols-outlined text-[18px] text-red-600">block</span>
-                        <span>Bài đăng này đã bị Quản trị viên từ chối phê duyệt.</span>
+                        <button
+                          type="button"
+                          disabled={moderatingJobId === selectedJob.id}
+                          onClick={() => handleRunAiCheck(selectedJob.id)}
+                          className="px-3 py-1.5 bg-[#005c55] hover:bg-[#004843] text-white font-bold rounded-xl text-xs shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+                        >
+                          {moderatingJobId === selectedJob.id ? 'Đang phân tích...' : 'Phân tích ngay'}
+                        </button>
                       </div>
                     );
                   }
 
                   if (mod.moderationStatus === 'error') {
-                    const errorMsg = mod?.result?.error || 'Không thể kết nối đến hệ thống Groq AI hoặc đã vượt giới hạn hạn ngạch.';
+                    const errorMsg = mod?.result?.error || 'Không thể kết nối đến hệ thống AI Moderation Service hoặc thời gian chờ xử lý quá hạn (Timeout).';
                     return (
                       <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-3">
                         <div className="flex items-start gap-2.5">
                           <span className="material-symbols-outlined text-[20px] text-amber-600 mt-0.5">error</span>
                           <div className="space-y-1">
                             <p className="font-bold text-xs text-amber-900">
-                              Lỗi kiểm duyệt AI: Quá trình quét tự động gặp sự cố
+                              Lỗi kiểm duyệt AI: Quá trình quét tự động gặp sự cố hoặc dịch vụ phản hồi quá thời gian quy định
                             </p>
                             <p className="text-[11px] text-amber-800 font-mono bg-white/80 p-2 rounded-lg border border-amber-200">
                               {errorMsg}
@@ -974,7 +1189,7 @@ export default function PostJobManagementPage() {
 
                         <div className="flex items-center justify-between pt-2 border-t border-amber-200/60 flex-wrap gap-2 text-xs">
                           <p className="text-[11px] text-amber-800 italic">
-                            * Quản trị viên có thể <strong>xử lý thủ công</strong> (Duyệt/Từ chối) ở thanh công cụ bên dưới, hoặc nhấn thử lại:
+                            * Quản trị viên có thể <strong>kiểm duyệt thủ công</strong> (Duyệt / Từ chối) ở thanh tác vụ bên dưới, hoặc nhấn thử lại:
                           </p>
                           <button
                             type="button"
@@ -985,16 +1200,125 @@ export default function PostJobManagementPage() {
                             <span className={`material-symbols-outlined text-[15px] ${moderatingJobId === selectedJob.id ? 'animate-spin' : ''}`}>
                               refresh
                             </span>
-                            <span>{moderatingJobId === selectedJob.id ? 'Đang kiểm tra...' : 'Chạy lại kiểm duyệt'}</span>
+                            <span>{moderatingJobId === selectedJob.id ? 'Đang kiểm tra...' : 'Thử phân tích lại'}</span>
                           </button>
                         </div>
                       </div>
                     );
                   }
 
+                  const results = mod?.result?.results || {};
+                  const hasResults = Object.keys(results).length > 0;
+
+                  if (!hasResults) {
+                    return (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs">
+                        Không có dữ liệu chi tiết cho lần kiểm duyệt này.
+                      </div>
+                    );
+                  }
+
+                  const detectedLabels = ORDERED_LABEL_KEYS.filter((k) => results[k]?.prediction === 1);
+                  const isRiskDetected = detectedLabels.length > 0;
+
                   return (
-                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-700 text-xs">
-                      Trạng thái kiểm duyệt: <strong className="uppercase">{mod.moderationStatus}</strong>
+                    <div className="space-y-3">
+                      {/* Banner tổng quan */}
+                      {isRiskDetected ? (
+                        <div className="p-3.5 rounded-xl bg-[#fff2f0] border border-[#ffccc7] text-[#ba1a1a] flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-2 font-bold">
+                            <span className="material-symbols-outlined text-[18px] text-[#cf1322]">warning</span>
+                            <span>CẢNH BÁO: AI phát hiện {detectedLabels.length} nhóm dấu hiệu vi phạm cần kiểm tra kỹ!</span>
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#8c1d1d] shrink-0">
+                            Yêu cầu xem xét trước khi duyệt
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-[#e6fbf2] border border-[#7bd8b1] text-[#00513a] flex items-center gap-2 text-xs font-semibold">
+                          <span className="material-symbols-outlined text-[18px] text-[#007952]">check_circle</span>
+                          <span>Không phát hiện dấu hiệu bất thường trên cả 6 nhóm kiểm duyệt AI.</span>
+                        </div>
+                      )}
+
+                      {/* Bảng chi tiết 6 nhãn */}
+                      <div className="overflow-x-auto rounded-xl border border-[#eaedff] bg-white shadow-2xs">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-[#f8f9ff] text-[#4b5563] font-bold border-b border-[#eaedff]">
+                              <th className="py-2.5 px-3.5">Nhóm kiểm duyệt</th>
+                              <th className="py-2.5 px-3.5">Kết quả</th>
+                              <th className="py-2.5 px-3.5 text-right">Xác suất</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#eaedff]">
+                            {ORDERED_LABEL_KEYS.map((key) => {
+                              const labelInfo = MODERATION_LABELS[key] || { name: key, description: '' };
+                              const item = results[key] || { prediction: 0, probability: 0 };
+                              const isDetected = item.prediction === 1;
+                              const probPercent = (Number(item.probability || 0) * 100).toFixed(2);
+
+                              return (
+                                <tr
+                                  key={key}
+                                  className={`transition-colors ${
+                                    isDetected ? 'bg-[#fff5f5] hover:bg-[#ffebeb]' : 'bg-white hover:bg-[#fafbff]'
+                                  }`}
+                                >
+                                  <td className="py-2.5 px-3.5">
+                                    <div className="font-bold text-[#131b2e] flex items-center gap-1.5">
+                                      {labelInfo.name}
+                                      {isDetected && (
+                                        <span className="material-symbols-outlined text-[#cf1322] text-[15px]">priority_high</span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-[#6e7977] font-mono mt-0.5">
+                                      {key}
+                                      {labelInfo.description && (
+                                        <span className="font-sans text-slate-400 font-normal"> &bull; {labelInfo.description}</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                    {isDetected ? (
+                                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#ffdad6] text-[#ba1a1a] inline-flex items-center gap-1 border border-[#ffb4ab]">
+                                        <span className="material-symbols-outlined text-[13px]">warning</span>
+                                        Phát hiện
+                                      </span>
+                                    ) : (
+                                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#e6fbf2] text-[#00513a] inline-flex items-center gap-1 border border-[#a3e9c9]">
+                                        <span className="material-symbols-outlined text-[13px]">check</span>
+                                        Không phát hiện
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                                    <div className="font-mono font-bold text-xs">
+                                      <span className={isDetected ? 'text-[#cf1322] font-extrabold' : 'text-slate-700'}>
+                                        {probPercent}%
+                                      </span>
+                                    </div>
+                                    <div className="w-24 ml-auto mt-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full transition-all duration-300 ${isDetected ? 'bg-[#cf1322]' : 'bg-[#007952]'}`}
+                                        style={{ width: `${Math.min(100, Math.max(0, Number(probPercent)))}%` }}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Ghi chú: Quyết định cuối cùng thuộc về Admin */}
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
+                        <span className="material-symbols-outlined text-slate-400 text-[16px] shrink-0 mt-0.5">info</span>
+                        <p className="italic">
+                          <strong>Lưu ý:</strong> Kết quả AI chỉ mang tính chất hỗ trợ và tham khảo sơ bộ. Quản trị viên chịu trách nhiệm xem xét toàn diện nội dung tuyển dụng và đưa ra quyết định phê duyệt hoặc từ chối bài đăng cuối cùng.
+                        </p>
+                      </div>
                     </div>
                   );
                 })()}
@@ -1236,7 +1560,7 @@ export default function PostJobManagementPage() {
                       className="px-6 py-2.5 bg-[#005c55] hover:bg-[#007952] text-white font-bold rounded-xl text-xs shadow-md transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                     >
                       <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                      <span>{selectedJob.postingType === 'PAID' ? 'Duyệt (Chờ thanh toán)' : 'Duyệt & Công Khai'}</span>
+                      <span>Duyệt & Công Khai</span>
                     </button>
                   </>
                 ) : (

@@ -1,9 +1,11 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { saveRecruiterProfile, addCompanyAddress, addCompanyLicense, getProvinces, logout } from '../../../infrastructure/api';
 import { uploadFile } from '../../../infrastructure/api/fileApi';
 import { USER } from '../../../config/storageKeys';
 import { ROLES } from '../../../domain/constants/roles';
+import RichTextEditor from '../../components/editor/RichTextEditor';
+import { useDialog } from '../../../application/context/DialogContext';
 
 /**
  * Trang Hoàn Tất Hồ Sơ Doanh Nghiệp Ban Đầu (FirstCompanyInfoPage.jsx)
@@ -18,6 +20,7 @@ import { ROLES } from '../../../domain/constants/roles';
  * 6. Sau khi điền thông tin xong, công ty ở trạng thái CHỜ DUYỆT (pending) theo chuẩn CSDL.
  */
 export default function FirstCompanyInfoPage() {
+  const { alert: dialogAlert } = useDialog();
   const navigate = useNavigate();
 
   // Dữ liệu người dùng hiện tại
@@ -31,6 +34,7 @@ export default function FirstCompanyInfoPage() {
   const [companyPhone, setCompanyPhone] = useState('');
   const [provinceId, setProvinceId] = useState('');
   const [addressDetail, setAddressDetail] = useState('');
+  const [companyDescription, setCompanyDescription] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(false);
 
   // Logo upload preview và AWS S3 URL
@@ -117,7 +121,11 @@ export default function FirstCompanyInfoPage() {
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert('Dung lượng ảnh tối đa là 5MB');
+      await dialogAlert({
+        title: 'Ảnh quá lớn',
+        message: 'Dung lượng ảnh tối đa là 5MB.',
+        variant: 'warning',
+      });
       return;
     }
 
@@ -269,6 +277,7 @@ export default function FirstCompanyInfoPage() {
         bannerUrl: null,
         companyEmail: companyEmail.trim() || currentUser?.email || null,
         companyPhone: companyPhone.trim() || null,
+        companyDescription: companyDescription.trim() || null,
       };
 
       let savedResult = null;
@@ -671,7 +680,7 @@ export default function FirstCompanyInfoPage() {
                         required
                         className="w-full h-11 px-3.5 pr-9 rounded-xl bg-[#f2f3ff] text-xs sm:text-sm text-[#131b2e] outline-none border border-[#eaedff] focus:bg-white focus:border-[#005c55] appearance-none cursor-pointer font-medium"
                       >
-                        <option value="">-- Chọn Tỉnh / Thành phố từ CSDL --</option>
+                        <option value="">Chọn tỉnh</option>
                         {provinces.map((prov) => (
                           <option key={prov.id} value={prov.id}>
                             {prov.name}
@@ -737,6 +746,18 @@ export default function FirstCompanyInfoPage() {
                         />
                       </div>
                     </div>
+                  </div>
+                  {/* Mô tả công ty (companies.description - Tiptap) */}
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <label className="text-xs font-bold text-[#131b2e]">
+                      Giới thiệu &amp; Mô tả công ty
+                    </label>
+                    <RichTextEditor
+                      content={companyDescription}
+                      onChange={setCompanyDescription}
+                      placeholder="Giới thiệu về lĩnh vực hoạt động, văn hóa làm việc, sứ mệnh và phúc lợi nổi bật của doanh nghiệp..."
+                      minHeight="160px"
+                    />
                   </div>
                 </div>
               </div>

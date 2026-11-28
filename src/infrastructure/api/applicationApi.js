@@ -104,19 +104,30 @@ export const applicationApi = {
     },
 
     /**
-     * Chấm điểm CV so với yêu cầu bài post bằng AI (on-demand)
-     * Backend: POST /api/applications/{id}/ai-score
+     * Chấm điểm CV so với yêu cầu bài post bằng AI (lưu bền vững PostgreSQL)
+     * Backend: POST /api/applications/{id}/ai-score?forceRefresh=...
      */
-    async scoreApplication(id) {
+    async scoreApplication(id, forceRefresh = false) {
         if (!id) throw new Error('ID đơn ứng tuyển không hợp lệ');
-        return await apiClient.post(`/applications/${id}/ai-score`);
+        return await apiClient.post(`/applications/${id}/ai-score`, null, {
+            params: { forceRefresh },
+        });
     },
 
     /**
-     * Chấm điểm lại CV bằng AI (alias)
+     * Chấm điểm lại CV bằng AI (ép chạy lại bỏ qua cache)
      */
     async rescoreApplication(id) {
-        return this.scoreApplication(id);
+        return this.scoreApplication(id, true);
+    },
+
+    /**
+     * Lấy kết quả đánh giá CV-Job đã lưu trong PostgreSQL (không gọi lại AI)
+     * Backend: GET /api/applications/{id}/ai-score
+     */
+    async getSavedAiScore(id) {
+        if (!id) throw new Error('ID đơn ứng tuyển không hợp lệ');
+        return await apiClient.get(`/applications/${id}/ai-score`);
     },
 
     /**
@@ -141,6 +152,7 @@ export const {
     bulkUpdateApplicationStatus,
     scoreApplication,
     rescoreApplication,
+    getSavedAiScore,
     withdrawApplication,
 } = applicationApi;
 

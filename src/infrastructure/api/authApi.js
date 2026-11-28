@@ -176,6 +176,7 @@ export const authApi = {
     // Xóa dữ liệu phiên trong localStorage
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(USER);
+      localStorage.removeItem('kiemjob_search_history');
     }
     // Ngắt kết nối WebSocket và xóa subscriptions cũ
     try {

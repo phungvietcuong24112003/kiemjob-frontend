@@ -5,6 +5,7 @@ import applicationApi from '../../../infrastructure/api/applicationApi';
 import featurePackageApi from '../../../infrastructure/api/featurePackageApi';
 import EditJobModal from '../../components/recruiter/EditJobModal';
 import PromoteJobModal from './components/PromoteJobModal';
+import { getFeaturedRemainingInfo } from '../../../infrastructure/utils/featuredUtils';
 import ApplicantTable from '../../components/recruiter/ApplicantTable';
 import CvDetailModal from '../../components/recruiter/CvDetailModal';
 import RichTextViewer from '../../components/editor/RichTextViewer';
@@ -56,6 +57,7 @@ export default function JobDetailManagementPage() {
     batchProgress,
     scoreOne,
     scoreBatch,
+    loadSavedScore,
   } = useAiScores();
 
   const openEditModal = (tab = 'general') => {
@@ -237,12 +239,14 @@ export default function JobDetailManagementPage() {
   const handleBulkScoreAll = () => {
     if (batchProgress.isRunning) return;
     const unscoredIds = applications
-      .filter(
-        (a) =>
-          !aiScores[a.id] ||
-          aiScores[a.id].status === 'idle' ||
-          aiScores[a.id].status === 'failed'
-      )
+      .filter((a) => {
+        const sessionStatus = aiScores[a.id]?.status;
+        if (sessionStatus) {
+          return sessionStatus === 'idle' || sessionStatus === 'failed';
+        }
+        const savedStatus = (a.aiScoreStatus || '').toUpperCase();
+        return !savedStatus || savedStatus === 'FAILED' || savedStatus === 'PENDING' || savedStatus === 'NOT_SCORED';
+      })
       .map((a) => a.id);
 
     if (unscoredIds.length === 0) {
@@ -470,12 +474,24 @@ export default function JobDetailManagementPage() {
               {/* Badges Row */}
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  {promotedInfo && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-sm">
-                      <span className="material-symbols-outlined text-[15px]">bolt</span>
-                      {promotedInfo.plan?.name || 'Tin Nổi Bật VIP'}
-                    </span>
-                  )}
+                  {(promotedInfo || Boolean(job.isFeatured ?? job.is_featured)) && (() => {
+                    const { remainingText, untilTitle } = getFeaturedRemainingInfo(
+                      job.featuredUntil ?? job.featured_until,
+                      promotedInfo?.plan?.durationDays
+                    );
+                    return (
+                      <span
+                        title={untilTitle}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-sm"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">bolt</span>
+                        <span>
+                          {promotedInfo?.plan?.name || 'Đang Nổi Bật'}
+                          {remainingText ? ` (${remainingText})` : ''}
+                        </span>
+                      </span>
+                    );
+                  })()}
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#9cf2e8] text-[#00201d] text-xs font-bold">
                     <span className="material-symbols-outlined text-[15px]">verified</span>
                     {job.status === 'open' ? 'Đang mở tuyển' : 'Tạm dừng'}
@@ -852,7 +868,8 @@ export default function JobDetailManagementPage() {
                 onChangeStatus={updateCandidateStatus}
                 onBulkChange={handleBulkChangeStatus}
                 onOpenCv={openCandidateCvModal}
-                onRescore={scoreOne}
+                onRescore={(appId) => scoreOne(appId, true)}
+                onLoadSavedScore={loadSavedScore}
                 aiScores={aiScores}
                 showJobColumn={false}
                 loading={false}
@@ -896,6 +913,8 @@ export default function JobDetailManagementPage() {
           candidate={selectedCandidateForCv}
           jobTitle={job?.title}
           aiScoreData={selectedCandidateForCv ? aiScores[selectedCandidateForCv.id]?.data : null}
+          onScoreApplication={scoreOne}
+          onLoadSavedScore={loadSavedScore}
           onUpdateStatus={(appId, newStatus) => {
             setApplications((prev) =>
               prev.map((a) => (a.id === appId ? { ...a, status: newStatus } : a))

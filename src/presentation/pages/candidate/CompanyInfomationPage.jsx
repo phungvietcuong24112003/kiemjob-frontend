@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   getProvinces,
@@ -23,6 +23,8 @@ import {
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
 import { useChat } from '../../../application/context/ChatContext';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
+import RichTextViewer from '../../components/editor/RichTextViewer';
+import RichTextEditor from '../../components/editor/RichTextEditor';
 import { USER } from '../../../config/storageKeys';
 import { ROLES } from '../../../domain/constants/roles';
 
@@ -308,7 +310,8 @@ export default function CompanyInfomationPage() {
     }
 
     // Nếu người dùng đăng nhập là Nhà tuyển dụng -> kiểm tra hồ sơ recruiter
-    if (hasAuthCookie()) {
+    const isCandidate = currentUser?.role === ROLES.CANDIDATE || currentUser?.roleName === ROLES.CANDIDATE || currentUser?.role === 'candidate';
+    if (hasAuthCookie() && !isCandidate) {
       try {
         recruiterProfile = await authApi.getRecruiterProfile();
       } catch {
@@ -828,19 +831,20 @@ export default function CompanyInfomationPage() {
 
   // Tính điểm hoàn thiện hồ sơ doanh nghiệp
   const calculateCompleteness = () => {
+    if (!company) return 0;
     let score = 0;
     if (company.name?.trim()) score += 20;
     if (company.description?.trim()) score += 20;
     if (company.logoUrl?.trim()) score += 15;
     if (company.bannerUrl?.trim()) score += 10;
     if (company.phone?.trim() && company.email?.trim()) score += 15;
-    if (addresses.length > 0) score += 10;
-    if (links.length > 0) score += 5;
-    if (images.length > 0) score += 5;
+    if (addresses?.length > 0) score += 10;
+    if (links?.length > 0) score += 5;
+    if (images?.length > 0) score += 5;
     return Math.min(score, 100);
   };
 
-  const completenessScore = calculateCompleteness();
+  const completenessScore = useMemo(() => calculateCompleteness(), [company, addresses, links, images]);
 
   // Địa chỉ hiển thị chính
   const primaryAddress = addresses.length > 0
@@ -1155,10 +1159,8 @@ export default function CompanyInfomationPage() {
                   <span className="material-symbols-outlined text-[#005c55] text-[24px] shrink-0 mt-0.5">
                     format_quote
                   </span>
-                  <div className="flex-1">
-                    <p className="font-normal text-[#3e4947] text-sm text-[14px] whitespace-pre-line leading-relaxed">
-                      {company.description}
-                    </p>
+                  <div className="flex-1 text-sm text-[#3e4947] leading-relaxed">
+                    <RichTextViewer content={company.description} />
                   </div>
                 </div>
               ) : (
@@ -1659,13 +1661,12 @@ export default function CompanyInfomationPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Mô tả giới thiệu doanh nghiệp (description)
                 </label>
-                <textarea
-                  rows="4"
-                  value={editFormData.description}
-                  onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
+                <RichTextEditor
+                  content={editFormData.description}
+                  onChange={(html) => setEditFormData({ ...editFormData, description: html })}
                   placeholder="Mô tả quá trình hình thành, sứ mệnh, sản phẩm thế mạnh và chế độ phúc lợi đãi ngộ..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#005c55]/20 focus:border-[#005c55]"
-                ></textarea>
+                  minHeight="160px"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">

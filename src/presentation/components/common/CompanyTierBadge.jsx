@@ -2,8 +2,8 @@ import React from 'react';
 import { getTierConfig } from '../../../infrastructure/utils/companyTierUtils';
 
 /**
- * Component hiển thị huy hiệu hạng thành viên công ty (Bronze, Silver, Gold, Platinum)
- * @param {string} tier - 'bronze' | 'silver' | 'gold' | 'platinum'
+ * Component hiển thị huy hiệu hạng thành viên công ty (Bronze, Silver, Gold, Platinum, Diamond)
+ * @param {string} tier - 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond'
  * @param {string} size - 'sm' | 'md' | 'lg'
  * @param {boolean} showIcon - hiển thị icon kèm theo
  */
@@ -29,7 +29,7 @@ export default function CompanyTierBadge({ tier = 'bronze', size = 'sm', showIco
       className={`inline-flex items-center font-bold rounded-full ${config.badgeClass} ${sizeStyles} ${className}`}
       title={`${config.label} - ${config.description}`}
     >
-      {showIcon && (
+      {showIcon && config.icon && (
         <span className={`material-symbols-outlined ${iconSizes}`}>
           {config.icon}
         </span>

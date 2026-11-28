@@ -22,6 +22,7 @@ import {
   Plus,
   Trash2
 } from 'lucide-react';
+import { useDialog } from '../../../application/context/DialogContext';
 
 const COLOR_PALETTE = [
   { label: 'Mặc định', value: 'inherit' },
@@ -35,6 +36,7 @@ const COLOR_PALETTE = [
 ];
 
 export default function EditorToolbar({ editor }) {
+  const { prompt } = useDialog();
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTableMenu, setShowTableMenu] = useState(false);
   const colorPickerRef = useRef(null);
@@ -58,9 +60,17 @@ export default function EditorToolbar({ editor }) {
     return null;
   }
 
-  const setLink = () => {
+  const setLink = async () => {
     const previousUrl = editor.getAttributes('link').href;
-    const url = window.prompt('Nhập địa chỉ liên kết (URL):', previousUrl || 'https://');
+    const url = await prompt({
+      title: 'Chèn liên kết',
+      message: 'Nhập địa chỉ liên kết (URL) cho văn bản đang chọn:',
+      label: 'Địa chỉ URL',
+      defaultValue: previousUrl || 'https://',
+      placeholder: 'https://example.com',
+      confirmText: 'Áp dụng',
+      variant: 'primary',
+    });
     if (url === null) return;
     if (url === '' || url === 'https://') {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();

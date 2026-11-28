@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { feedbackApi } from '../../../infrastructure/api';
 import { useChat } from '../../../application/context/ChatContext';
+import { useCall } from '../../../application/context/CallContext';
 import { ROLES } from '../../../domain/constants/roles';
 
 export default function FloatingWidgets() {
@@ -24,6 +25,8 @@ export default function FloatingWidgets() {
     enableNotifications,
     notificationPermission,
   } = useChat();
+
+  const { startCall } = useCall();
 
   // Feedback modal states
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -392,8 +395,24 @@ export default function FloatingWidgets() {
               </div>
             </div>
 
-            {/* Header Action Controls: Notification, Minimize & Close */}
+            {/* Header Action Controls: Video Call, Notification, Minimize & Close */}
             <div className="flex items-center gap-0.5 shrink-0">
+              {/* Nút gọi video LiveKit */}
+              <button
+                type="button"
+                onClick={() =>
+                  startCall(
+                    activeConversation?.id,
+                    activeConversation?.recruiterName || activeConversation?.companyName || 'Nhà Tuyển Dụng',
+                    activeConversation?.companyLogo || activeConversation?.avatar
+                  )
+                }
+                className="w-8 h-8 rounded-full flex items-center justify-center text-teal-100 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+                title="Gọi video trực tiếp (Messenger Call)"
+              >
+                <span className="material-symbols-outlined text-[19px]">videocam</span>
+              </button>
+
               <button
                 type="button"
                 onClick={enableNotifications}
@@ -441,7 +460,7 @@ export default function FloatingWidgets() {
           </div>
 
           {/* Message Stream */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#faf8ff]">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 space-y-3 bg-[#faf8ff]">
             {/* Channel safety badge */}
             <div className="p-2.5 bg-white rounded-2xl border border-[#eaedff] shadow-xs flex items-center gap-2.5 text-xs">
               <div className="w-7 h-7 rounded-lg bg-[#e6f7f5] text-[#005c55] flex items-center justify-center shrink-0">
@@ -482,13 +501,13 @@ export default function FloatingWidgets() {
                   className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} gap-1`}
                 >
                   <div
-                    className={`max-w-[85%] p-3 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-xs ${
+                    className={`max-w-[85%] min-w-0 p-3 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-xs break-words [overflow-wrap:anywhere] ${
                       isMe
                         ? 'bg-[#005c55] text-white rounded-tr-xs'
                         : 'bg-white text-slate-800 rounded-tl-xs border border-slate-100'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
                   </div>
                   <div className="flex items-center gap-1 text-[10px] text-slate-400 px-1">
                     <span>
@@ -508,23 +527,6 @@ export default function FloatingWidgets() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Quick Response Chips */}
-          <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-nowrap">
-            {[
-              'Dạ em đã nhận được lịch hẹn ạ!',
-              'Em xin phép gửi thêm portfolio ạ',
-              'Anh/chị cho em hỏi thời gian phỏng vấn nhé',
-            ].map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => handleQuickTemplate(chip)}
-                className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-[#e6f7f5] hover:text-[#005c55] text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
 
           {/* Chat Composer */}
           <form

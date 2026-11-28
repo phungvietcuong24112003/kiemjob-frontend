@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
+import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
 import { savedJobApi } from '../../../infrastructure/api/savedJobApi';
 
 export default function JobSavePage() {
@@ -42,6 +43,12 @@ export default function JobSavePage() {
             job.companyLogo ??
             job.company?.logo ??
             job.company?.logoUrl,
+          is_featured: Boolean(item.isFeatured ?? item.is_featured ?? job.isFeatured ?? job.is_featured),
+          companyMembershipTier:
+            item.companyMembershipTier ??
+            job.companyMembershipTier ??
+            (typeof job.company === 'object' ? job.company?.membershipTier : null) ??
+            'bronze',
         };
       });
 
@@ -228,7 +235,11 @@ export default function JobSavePage() {
                 filteredJobs.map((job) => (
                   <article
                     key={job.id ?? job.jobId}
-                    className="bg-white rounded-2xl p-5 shadow-sm hover:shadow-md transition-all border border-[#eaedff] group"
+                    className={`rounded-2xl p-5 shadow-sm hover:shadow-md transition-all group ${
+                      (job.is_featured || job.isFeatured)
+                        ? getFeaturedCardBorderClass(job.companyMembershipTier)
+                        : 'bg-white border border-[#eaedff]'
+                    }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                       {/* Company Logo & Core Job Information */}
@@ -258,6 +269,11 @@ export default function JobSavePage() {
                         {/* Thông tin hiển thị: Tên bài post, Tên công ty, Trạng thái lưu */}
                         <div className="flex-1 space-y-1.5">
                           <div className="flex items-center gap-2 flex-wrap">
+                            {job.is_featured && (
+                              <span className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs tracking-wide uppercase">
+                                <i className="fa-solid fa-fire text-[9px]"></i> VIP NỔI BẬT
+                              </span>
+                            )}
                             {/* 1. Tên bài post */}
                             <Link
                               to={`/jobs/${job.jobId}`}
@@ -281,12 +297,22 @@ export default function JobSavePage() {
 
                           {/* 3. Tên công ty */}
                           <div className="flex items-center gap-2 text-xs text-[#3e4947] flex-wrap">
-                            <span className="font-semibold text-[#131b2e] flex items-center gap-1">
-                              <span className="material-symbols-outlined text-[14px] text-[#6e7977]">
-                                corporate_fare
-                              </span>
-                              {job.company}
-                            </span>
+                            {(() => {
+                              const tierStyle = getCompanyTierStyle(job.companyMembershipTier);
+                              return (
+                                <span className={`font-semibold flex items-center gap-1 min-w-0 max-w-[260px] sm:max-w-[360px] ${tierStyle.textClass}`}>
+                                  {tierStyle.icon && (
+                                    <span className={`material-symbols-outlined text-[15px] shrink-0 ${tierStyle.iconColor}`}>
+                                      {tierStyle.icon}
+                                    </span>
+                                  )}
+                                  <span className="truncate whitespace-nowrap">{job.company}</span>
+                                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold shadow-2xs shrink-0 whitespace-nowrap ${tierStyle.badgeClass}`}>
+                                    {tierStyle.label}
+                                  </span>
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
                       </div>

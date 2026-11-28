@@ -31,12 +31,12 @@ export default function AccountManagementPage() {
     fetchAccounts();
   }, []);
 
-  const handleToggleVerify = async (id, name, currentVerified) => {
+  const handleToggleVerify = async (id, name) => {
     setActionLoadingId(id);
     try {
       const res = await adminApi.toggleAccountVerify(id);
-      const nextStatus = res.isVerified;
-      setAccounts(prev => prev.map(acc => acc.id === id ? { ...acc, isVerified: nextStatus } : acc));
+      const nextStatus = Boolean(res.emailVerified ?? res.isVerified);
+      setAccounts(prev => prev.map(acc => acc.id === id ? { ...acc, emailVerified: nextStatus, isVerified: nextStatus } : acc));
       showToast(`Đã ${nextStatus ? 'xác thực tài khoản' : 'hủy xác thực tài khoản'} cho "${name}"`);
     } catch (err) {
       console.error('Error toggling verify:', err);
@@ -181,6 +181,7 @@ export default function AccountManagementPage() {
                 {filtered.map((acc) => {
                   const roleBadge = getRoleBadge(acc.role);
                   const isActioning = actionLoadingId === acc.id;
+                  const isVerified = Boolean(acc.emailVerified ?? acc.isVerified);
                   return (
                     <tr key={acc.id} className="hover:bg-[#f2f3ff]/50 transition-colors">
                       <td className="py-2.5 px-2 font-semibold text-[#131b2e] flex items-center gap-2">
@@ -198,26 +199,26 @@ export default function AccountManagementPage() {
                       <td className="py-2.5 px-2 text-[#6e7977] whitespace-nowrap text-[13px]">{formatDate(acc.createdAt)}</td>
                       <td className="py-2.5 px-2">
                         <span className={`px-2 py-0.5 rounded-md font-semibold text-[11px] inline-flex items-center gap-1 ${
-                          acc.isVerified
+                          isVerified
                             ? 'bg-[#97f5cc]/60 text-[#00513a]'
                             : 'bg-[#ffdad6] text-[#ba1a1a]'
                         }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${acc.isVerified ? 'bg-[#00513a]' : 'bg-[#ba1a1a]'}`} />
-                          {acc.isVerified ? 'Đã xác minh' : 'Chưa xác minh'}
+                          <span className={`w-1.5 h-1.5 rounded-full ${isVerified ? 'bg-[#00513a]' : 'bg-[#ba1a1a]'}`} />
+                          {isVerified ? 'Đã xác minh' : 'Chưa xác minh'}
                         </span>
                       </td>
                       <td className="py-2.5 px-2 text-right whitespace-nowrap">
                         <button
                           type="button"
                           disabled={isActioning}
-                          onClick={() => handleToggleVerify(acc.id, acc.name || acc.email, acc.isVerified)}
+                          onClick={() => handleToggleVerify(acc.id, acc.name || acc.email)}
                           className={`px-2.5 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                            acc.isVerified
+                            isVerified
                               ? 'bg-[#ffdad6]/60 text-[#ba1a1a] hover:bg-[#ffdad6]'
                               : 'bg-[#97f5cc]/40 text-[#00513a] hover:bg-[#97f5cc]'
                           }`}
                         >
-                          {acc.isVerified ? 'Hủy xác thực' : 'Kích hoạt xác minh'}
+                          {isVerified ? 'Hủy xác thực' : 'Kích hoạt xác minh'}
                         </button>
                       </td>
                     </tr>

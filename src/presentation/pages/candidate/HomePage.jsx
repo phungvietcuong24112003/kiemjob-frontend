@@ -8,6 +8,8 @@ import savedJobApi from '../../../infrastructure/api/savedJobApi';
 import recommendationApi from '../../../infrastructure/api/recommendationApi';
 import SearchSuggestionDropdown from '../../components/common/SearchSuggestionDropdown';
 import { getLocalSearchHistory, saveLocalSearchKeyword } from '../../../infrastructure/utils/searchHistoryUtils';
+import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
+import { useAuth } from '../../../application/hooks/useAuth';
 
 
 // Icon mapping helper theo tên ngành nghề
@@ -132,9 +134,17 @@ const normalizeJob = (item) => {
     companyId: item.companyId ?? item.company?.id ?? 1,
     companyName,
     companyLogo,
+    companyMembershipTier:
+      item.companyMembershipTier ||
+      item.company_membership_tier ||
+      item.membershipTier ||
+      item.membership_tier ||
+      (typeof item.company === 'object' ? item.company?.membershipTier : null) ||
+      'bronze',
     salary: salaryDisplay,
     location: locationDisplay,
     isFeatured: Boolean(item.isFeatured ?? item.is_featured),
+    is_featured: Boolean(item.isFeatured ?? item.is_featured),
     workingMode: item.workingMode || 'Toàn thời gian',
     deadline: item.applicationDeadline || null,
     matchScore: item.matchScore != null ? item.matchScore : null,
@@ -179,38 +189,45 @@ export default function HomePage() {
   const [savedJobIds, setSavedJobIds] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Filter States for "Việc làm nổi bật"
+  // Filter States for "Việc làm nổi bật" (6 x 5 trang)
   const [featuredJobType, setFeaturedJobType] = useState('office'); // 'office' | 'blue-collar'
   const [featuredFilterOption, setFeaturedFilterOption] = useState('cities');
   const [featuredSmartLocation, setFeaturedSmartLocation] = useState('all');
   const [featuredPage, setFeaturedPage] = useState(1);
-  const featuredPageSize = 9;
+  const featuredPageSize = 6;
 
-  // Filter States for "Việc làm hấp dẫn"
+  // Filter States for "Việc làm hấp dẫn" (tin mới đăng, 12 x 5 trang)
   const [attractiveSmartLocation, setAttractiveSmartLocation] = useState('all');
   const [attractivePage, setAttractivePage] = useState(1);
-  const attractivePageSize = 6;
+  const attractivePageSize = 12;
 
-  // Category Carousel State
+  // Pagination for "Việc làm gợi ý" & "Thương hiệu tiêu biểu" (6 x 5 trang)
+  const [recommendedPage, setRecommendedPage] = useState(1);
+  const recommendedPageSize = 6;
+  const [brandPage, setBrandPage] = useState(1);
+  const brandPageSize = 6;
+
+  // Category Carousel State (6 x 5 trang)
   const [categoryPage, setCategoryPage] = useState(0);
 
+  const { currentUser, isAuthenticated } = useAuth();
+  const currentUserId = currentUser?.id ?? currentUser?.accountId ?? null;
   const heroSearchRef = useRef(null);
 
-  // Tải dữ liệu ban đầu
+  // Tải dữ liệu công khai ban đầu
   useEffect(() => {
     let isMounted = true;
 
     const loadData = async () => {
       setLoading(true);
       try {
-        const [catsRes, jobsRes, featuredRes, compsRes, provsRes, recRes] =
+        const [catsRes, jobsRes, featuredRes, compsRes, provsRes] =
           await Promise.allSettled([
             jobCategoryApi.getCategories(),
-            jobPostApi.getJobPosts({ status: 'open', size: 50 }),
+            jobPostApi.getJobPosts({ status: 'open', size: 60 }),
             jobPostApi.getFeaturedJobs ? jobPostApi.getFeaturedJobs() : Promise.resolve([]),
-            companyApi.getApprovedCompanies(0, 16),
+            companyApi.getApprovedCompanies(0, 30),
             provinceApi.getProvinces(),
-            recommendationApi.getRecommendedJobs({ page: 0, size: 6 }),
           ]);
 
 
@@ -242,14 +259,10 @@ export default function HomePage() {
         if (featuredRes.status === 'fulfilled' && Array.isArray(featuredRes.value) && featuredRes.value.length > 0) {
           fJobs = featuredRes.value.filter((j) => j.status === 'open').map(normalizeJob);
         } else {
-          // Lọc từ open jobs có isFeatured = true
+          // Lọc từ open jobs có isFeatured = true thực sự
           fJobs = openJobs.filter((j) => j.isFeatured || j.is_featured).map(normalizeJob);
         }
 
-        // Nếu số tin nổi bật ít, ưu tiên tin có isFeatured rồi bổ sung các tin tốt nhất
-        if (fJobs.length === 0 && openJobs.length > 0) {
-          fJobs = openJobs.map(normalizeJob);
-        }
         setFeaturedJobsList(fJobs);
 
         // Companies
@@ -275,33 +288,62 @@ export default function HomePage() {
               : [];
           setProvinces(provList);
         }
-
-        // Recommended jobs
-        if (recRes && recRes.status === 'fulfilled') {
-          const rData = recRes.value;
-          const rawRec = Array.isArray(rData)
-            ? rData
-            : Array.isArray(rData?.content)
-              ? rData.content
-              : Array.isArray(rData?.data)
-                ? rData.data
-                : [];
-          setRecommendedJobs(rawRec.map(normalizeJob));
-        }
       } catch (err) {
         console.error('Lỗi tải dữ liệu trang chủ:', err);
       } finally {
         if (isMounted) {
           setLoading(false);
-          setLoadingRecommended(false);
         }
       }
-
     };
 
     loadData();
 
-    // Tải danh sách đã lưu
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Tải & đồng bộ dữ liệu cá nhân hóa theo tài khoản đăng nhập (xóa sạch khi đăng xuất / đổi tài khoản)
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!isAuthenticated || !currentUserId) {
+      setRecommendedJobs([]);
+      setSavedJobIds([]);
+      setRecommendedPage(1);
+      setLoadingRecommended(false);
+      setSearchHistory([]);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    setRecommendedJobs([]);
+    setRecommendedPage(1);
+    setLoadingRecommended(true);
+    setSearchHistory(getLocalSearchHistory().map((item) => item.keyword));
+
+    recommendationApi
+      .getRecommendedJobs({ page: 0, size: 30 })
+      .then((rData) => {
+        if (!isMounted) return;
+        const rawRec = Array.isArray(rData)
+          ? rData
+          : Array.isArray(rData?.content)
+            ? rData.content
+            : Array.isArray(rData?.data)
+              ? rData.data
+              : [];
+        setRecommendedJobs(rawRec.map(normalizeJob));
+      })
+      .catch(() => {
+        if (isMounted) setRecommendedJobs([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingRecommended(false);
+      });
+
     savedJobApi
       .getSavedJobs()
       .then((data) => {
@@ -309,12 +351,14 @@ export default function HomePage() {
         const list = Array.isArray(data) ? data : data?.data ?? [];
         setSavedJobIds(list.map((item) => String(item.jobId ?? item.id)));
       })
-      .catch(() => { });
+      .catch(() => {
+        if (isMounted) setSavedJobIds([]);
+      });
 
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isAuthenticated, currentUserId]);
 
   // Xử lý click ngoài để đóng dropdowns
   useEffect(() => {
@@ -376,7 +420,6 @@ export default function HomePage() {
   // Danh sách tin việc làm nổi bật được lọc theo tab địa điểm / loại công việc
   const filteredFeaturedJobs = useMemo(() => {
     let list = [...featuredJobsList];
-    if (list.length === 0) list = [...allJobs];
 
     if (featuredSmartLocation !== 'all' && featuredSmartLocation !== 'random') {
       const locLower = featuredSmartLocation.toLowerCase();
@@ -396,38 +439,72 @@ export default function HomePage() {
       });
     }
 
-    return list;
-  }, [featuredJobsList, allJobs, featuredSmartLocation]);
+    return list.slice(0, featuredPageSize * 5);
+  }, [featuredJobsList, allJobs, featuredSmartLocation, featuredPageSize]);
 
-  const featuredTotalPages = Math.ceil(filteredFeaturedJobs.length / featuredPageSize) || 1;
+  const featuredTotalPages = Math.min(5, Math.ceil(filteredFeaturedJobs.length / featuredPageSize) || 1);
   const pagedFeaturedJobs = useMemo(() => {
     const start = (featuredPage - 1) * featuredPageSize;
     return filteredFeaturedJobs.slice(start, start + featuredPageSize);
   }, [filteredFeaturedJobs, featuredPage, featuredPageSize]);
 
-  // Danh sách việc làm hấp dẫn
+  // Danh sách việc làm hấp dẫn: ưu tiên tin mới đăng nhất (12 x 5 trang)
   const filteredAttractiveJobs = useMemo(() => {
-    let list = [...allJobs];
+    let list = [...allJobs].sort((a, b) => {
+      const ta = new Date(a.postedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.postedAt || b.createdAt || 0).getTime();
+      if (tb !== ta) return tb - ta;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
     if (attractiveSmartLocation !== 'all') {
       const locLower = attractiveSmartLocation.toLowerCase();
       list = list.filter((j) => (j.location || '').toLowerCase().includes(locLower));
     }
-    return list;
-  }, [allJobs, attractiveSmartLocation]);
+    return list.slice(0, attractivePageSize * 5);
+  }, [allJobs, attractiveSmartLocation, attractivePageSize]);
 
-  const attractiveTotalPages = Math.ceil(filteredAttractiveJobs.length / attractivePageSize) || 1;
+  const attractiveTotalPages = Math.min(5, Math.ceil(filteredAttractiveJobs.length / attractivePageSize) || 1);
   const pagedAttractiveJobs = useMemo(() => {
     const start = (attractivePage - 1) * attractivePageSize;
     return filteredAttractiveJobs.slice(start, start + attractivePageSize);
   }, [filteredAttractiveJobs, attractivePage, attractivePageSize]);
 
-  // Categories hiển thị chia thành nhóm cho carousel
-  const categoriesPerPage = 8;
-  const maxCategoryPages = Math.ceil(categories.length / categoriesPerPage) || 1;
+  // Việc làm gợi ý (6 x 5 trang)
+  const limitedRecommendedJobs = useMemo(() => recommendedJobs.slice(0, recommendedPageSize * 5), [recommendedJobs, recommendedPageSize]);
+  const recommendedTotalPages = Math.min(5, Math.ceil(limitedRecommendedJobs.length / recommendedPageSize) || 1);
+  const pagedRecommendedJobs = useMemo(() => {
+    const start = (recommendedPage - 1) * recommendedPageSize;
+    return limitedRecommendedJobs.slice(start, start + recommendedPageSize);
+  }, [limitedRecommendedJobs, recommendedPage, recommendedPageSize]);
+
+  // BXH Công ty tiêu biểu xếp hạng theo gói hội viên (Diamond > Platinum > Gold > Silver > Bronze) & chi tiêu (6 x 5 trang)
+  const rankedCompanies = useMemo(() => {
+    const tierRank = { diamond: 5, platinum: 4, gold: 3, silver: 2, bronze: 1 };
+    return [...companies]
+      .sort((a, b) => {
+        const ra = tierRank[(a.membershipTier || 'bronze').toLowerCase()] || 1;
+        const rb = tierRank[(b.membershipTier || 'bronze').toLowerCase()] || 1;
+        if (rb !== ra) return rb - ra;
+        const sa = Number(a.totalSpending || 0);
+        const sb = Number(b.totalSpending || 0);
+        if (sb !== sa) return sb - sa;
+        return (Number(a.id) || 0) - (Number(b.id) || 0);
+      })
+      .slice(0, brandPageSize * 5);
+  }, [companies, brandPageSize]);
+  const brandTotalPages = Math.min(5, Math.ceil(rankedCompanies.length / brandPageSize) || 1);
+  const pagedRankedCompanies = useMemo(() => {
+    const start = (brandPage - 1) * brandPageSize;
+    return rankedCompanies.slice(start, start + brandPageSize);
+  }, [rankedCompanies, brandPage, brandPageSize]);
+
+  // Categories hiển thị chia thành nhóm cho carousel (6 x 5 trang)
+  const categoriesPerPage = 6;
+  const maxCategoryPages = Math.min(5, Math.ceil(categories.length / categoriesPerPage) || 1);
   const displayedCategories = useMemo(() => {
     const start = categoryPage * categoriesPerPage;
     return categories.slice(start, start + categoriesPerPage);
-  }, [categories, categoryPage]);
+  }, [categories, categoryPage, categoriesPerPage]);
 
   // Tên danh mục đang chọn hiển thị trên hero
   const selectedCategoryName = useMemo(() => {
@@ -479,7 +556,7 @@ export default function HomePage() {
           <div className="absolute inset-0 opacity-[0.04] bg-[radial-gradient(#6ee7b7_1px,transparent_1px)] [background-size:24px_24px]" />
         </div>
 
-        <div className="max-w-7xl mx-auto px-6 lg:px-12 relative z-20">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 relative z-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
             {/* Left Column: Headline, Description, Quick Search, Rating */}
             <div className="lg:col-span-6 flex flex-col items-start">
@@ -536,7 +613,7 @@ export default function HomePage() {
                     >
                       <option value="all">Toàn quốc</option>
                       {provinces.map((p) => (
-                        <option key={p.id} value={p.name}>
+                        <option key={p.id} value={String(p.id)}>
                           {p.name}
                         </option>
                       ))}
@@ -659,9 +736,9 @@ export default function HomePage() {
       {/* 2. VIỆC LÀM GỢI Ý & VIỆC LÀM NỔI BẬT                      */}
       {/* ========================================================= */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12 relative z-10">
-        {/* --- 2.0 VIỆC LÀM DÀNH RIÊNG CHO BẠN (#recommended-jobs-section) --- */}
+        {/* --- 2.0 CÓ THỂ BẠN QUAN TÂM (#recommended-jobs-section) --- */}
 
-        {recommendedJobs.length > 0 && (
+        {isAuthenticated && recommendedJobs.length > 0 && (
           <section id="recommended-jobs-section" className="scroll-mt-6">
             <div className="bg-gradient-to-br from-emerald-50/50 via-white to-teal-50/30 rounded-3xl border border-emerald-100 p-6 sm:p-8 shadow-sm">
               {/* Box Header */}
@@ -670,30 +747,49 @@ export default function HomePage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-xl sm:text-2xl font-extrabold text-[#131b2e] tracking-tight">
-                        Việc Làm Dành Riêng Cho Bạn
+                        Có Thể Bạn Quan Tâm
                       </h2>
-                      <span className="hidden sm:inline-flex items-center gap-1 bg-[#005c55] text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                        AI Match
-                      </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Gợi ý tự động dựa trên CV và hành vi quan tâm của bạn
-                    </p>
                   </div>
                 </div>
 
-                <Link
-                  to="/jobs"
-                  className="text-sm font-bold text-[#005c55] hover:text-[#008060] flex items-center gap-1 hover:underline"
-                >
-                  Xem tất cả việc làm
-                  <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-                </Link>
+                <div className="flex items-center gap-3">
+                  <Link
+                    to="/jobs"
+                    className="text-sm font-bold text-[#005c55] hover:text-[#008060] flex items-center gap-1 hover:underline"
+                  >
+                    Xem tất cả việc làm
+                    <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                  </Link>
+                  {recommendedTotalPages > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={recommendedPage <= 1}
+                        onClick={() => setRecommendedPage((prev) => Math.max(1, prev - 1))}
+                        className="w-8 h-8 rounded-lg border border-emerald-200 bg-white flex items-center justify-center text-gray-500 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <i className="fa-solid fa-chevron-left text-xs"></i>
+                      </button>
+                      <span className="text-xs font-bold text-slate-500 px-1">
+                        {recommendedPage}/{recommendedTotalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={recommendedPage >= recommendedTotalPages}
+                        onClick={() => setRecommendedPage((prev) => Math.min(recommendedTotalPages, prev + 1))}
+                        className="w-8 h-8 rounded-lg border border-emerald-200 bg-white flex items-center justify-center text-gray-500 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <i className="fa-solid fa-chevron-right text-xs"></i>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Grid 3 Columns */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-5">
-                {recommendedJobs.map((job) => {
+                {pagedRecommendedJobs.map((job) => {
                   const isSaved = savedJobIds.includes(String(job.id));
                   return (
                     <div
@@ -800,6 +896,7 @@ export default function HomePage() {
         )}
 
         {/* --- 2.1 VIỆC LÀM NỔI BẬT (#box-feature-jobs) --- */}
+        {featuredJobsList.length > 0 && (
         <section id="list-feature-jobs" className="scroll-mt-6">
 
           <div className="bg-white rounded-2xl border border-[#eaedff] p-5 sm:p-6 shadow-sm">
@@ -820,24 +917,27 @@ export default function HomePage() {
                   className="text-sm font-bold text-[#005c55] hover:text-[#008060] hover:underline flex items-center gap-1"
                 >
                   Xem tất cả
-                  <i className="fa-solid fa-chevron-right text-[10px]"></i>
+                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
                 </Link>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={featuredPage <= 1}
                     onClick={() => setFeaturedPage((prev) => Math.max(1, prev - 1))}
-                    className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                    className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
                   >
-                    <i className="fa-solid fa-chevron-left text-xs"></i>
+                    <span className="material-symbols-outlined text-[18px]">chevron_left</span>
                   </button>
+                  <span className="text-xs font-bold text-gray-500 px-1">
+                    {featuredPage}/{featuredTotalPages}
+                  </span>
                   <button
                     type="button"
                     disabled={featuredPage >= featuredTotalPages}
                     onClick={() => setFeaturedPage((prev) => Math.min(featuredTotalPages, prev + 1))}
-                    className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                    className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
                   >
-                    <i className="fa-solid fa-chevron-right text-xs"></i>
+                    <span className="material-symbols-outlined text-[18px]">chevron_right</span>
                   </button>
                 </div>
               </div>
@@ -899,11 +999,24 @@ export default function HomePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
                 {pagedFeaturedJobs.map((job) => {
                   const isSaved = savedJobIds.includes(String(job.id));
+                  const tierStyle = getCompanyTierStyle(job.companyMembershipTier);
                   return (
                     <div
                       key={job.id}
-                      className="group bg-white rounded-xl border border-[#eaedff] hover:border-[#005c55] hover:shadow-lg transition-all duration-200 p-4 flex flex-col justify-between relative"
+                      className={`group rounded-xl transition-all duration-300 p-4 flex flex-col justify-between relative overflow-hidden ${
+                        (job.isFeatured || job.is_featured)
+                          ? getFeaturedCardBorderClass(job.companyMembershipTier)
+                          : 'bg-white border border-[#eaedff] hover:border-[#005c55] hover:shadow-lg'
+                      }`}
                     >
+                      {/* Top-right corner badge */}
+                      {(job.isFeatured || job.is_featured) && (
+                        <div className="absolute top-0 right-0 px-2.5 py-0.5 rounded-bl-lg bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-0.5 shadow-xs">
+                          <i className="fa-solid fa-crown text-[8px] text-amber-200"></i>
+                          <span>HOT</span>
+                        </div>
+                      )}
+
                       {/* Top Part: Logo & Info */}
                       <div className="flex items-start gap-3">
                         <Link
@@ -930,17 +1043,27 @@ export default function HomePage() {
                         <div className="flex-1 min-w-0">
                           {/* Badges line */}
                           <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                            <span className="bg-[#e8f7ee] text-[#00b14f] text-[10px] font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1 border border-[#a3e635]/30">
-                              <i className="fa-solid fa-gem text-[9px]"></i> TOP
-                            </span>
-                            <span className="bg-amber-50 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded">
-                              Nổi bật
-                            </span>
+                            {(job.isFeatured || job.is_featured) ? (
+                              <>
+                                <span className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs tracking-wide">
+                                  <i className="fa-solid fa-fire text-[9px]"></i> NỔI BẬT
+                                </span>
+                                <span className="bg-amber-50 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded border border-amber-200/40">
+                                  Ưu tiên
+                                </span>
+                              </>
+                            ) : (
+                              <span className="bg-[#e8f7ee] text-[#00b14f] text-[10px] font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1 border border-[#a3e635]/30">
+                                <i className="fa-solid fa-gem text-[9px]"></i> VIỆC LÀM MỚI
+                              </span>
+                            )}
                           </div>
 
                           <Link
                             to={`/jobs/${job.id}`}
-                            className="font-bold text-sm text-[#131b2e] group-hover:text-[#005c55] line-clamp-1 leading-snug transition-colors"
+                            className={`font-bold text-sm line-clamp-1 leading-snug transition-colors ${
+                              (job.isFeatured || job.is_featured) ? 'text-slate-900 group-hover:text-amber-950 font-extrabold' : 'text-[#131b2e] group-hover:text-[#005c55]'
+                            }`}
                             title={job.title}
                           >
                             {job.title}
@@ -948,10 +1071,18 @@ export default function HomePage() {
 
                           <Link
                             to={`/companies/${job.companyId}`}
-                            className="text-xs text-gray-500 hover:text-[#005c55] line-clamp-1 mt-0.5"
-                            title={job.companyName}
+                            className={`text-xs mt-0.5 flex items-center gap-1 font-bold transition-colors hover:underline min-w-0 w-full overflow-hidden ${tierStyle.textClass}`}
+                            title={`Doanh nghiệp hạng ${tierStyle.label} - ${job.companyName}`}
                           >
-                            {job.companyName}
+                            <span className="truncate whitespace-nowrap">{job.companyName}</span>
+                            {tierStyle.icon && (
+                              <span className={`material-symbols-outlined text-[13px] shrink-0 ${tierStyle.iconColor}`}>
+                                {tierStyle.icon}
+                              </span>
+                            )}
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold shadow-2xs shrink-0 whitespace-nowrap ${tierStyle.badgeClass}`}>
+                              {tierStyle.label}
+                            </span>
                           </Link>
                         </div>
                       </div>
@@ -959,10 +1090,12 @@ export default function HomePage() {
                       {/* Bottom Part: Salary, Location & Save Button */}
                       <div className="flex items-center justify-between pt-3 mt-3 border-t border-gray-100 text-xs">
                         <div className="flex items-center gap-2 truncate">
-                          <span className="font-bold text-[#005c55] bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                          <span className="font-bold px-2 py-0.5 rounded text-[11px] text-[#005c55] bg-emerald-50">
                             {job.salary}
                           </span>
-                          <span className="text-gray-500 bg-gray-100 px-2 py-0.5 rounded text-[11px] truncate">
+                          <span className={`px-2 py-0.5 rounded text-[11px] truncate ${
+                            job.isFeatured ? 'bg-amber-100/70 text-amber-900 font-medium' : 'text-gray-500 bg-gray-100'
+                          }`}>
                             {job.location}
                           </span>
                         </div>
@@ -989,6 +1122,7 @@ export default function HomePage() {
             )}
           </div>
         </section>
+        )}
 
         {/* --- 2.2 VIỆC LÀM HẤP DẪN (#box-attractive-jobs) --- */}
         <section id="box-attractive-jobs" className="scroll-mt-6">
@@ -1016,17 +1150,20 @@ export default function HomePage() {
                       type="button"
                       disabled={attractivePage <= 1}
                       onClick={() => setAttractivePage((prev) => Math.max(1, prev - 1))}
-                      className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                      className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
                     >
-                      <i className="fa-solid fa-chevron-left text-xs"></i>
+                      <span className="material-symbols-outlined text-[18px]">chevron_left</span>
                     </button>
+                    <span className="text-xs font-bold text-gray-500 px-1">
+                      {attractivePage}/{attractiveTotalPages}
+                    </span>
                     <button
                       type="button"
                       disabled={attractivePage >= attractiveTotalPages}
                       onClick={() => setAttractivePage((prev) => Math.min(attractiveTotalPages, prev + 1))}
-                      className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                      className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
                     >
-                      <i className="fa-solid fa-chevron-right text-xs"></i>
+                      <span className="material-symbols-outlined text-[18px]">chevron_right</span>
                     </button>
                   </div>
                 </div>
@@ -1057,11 +1194,22 @@ export default function HomePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-1">
                 {pagedAttractiveJobs.map((job) => {
                   const isSaved = savedJobIds.includes(String(job.id));
+                  const attractiveTierStyle = getCompanyTierStyle(job.companyMembershipTier);
                   return (
                     <div
                       key={job.id}
-                      className="group p-3.5 rounded-xl border border-gray-100 hover:border-[#005c55] bg-gray-50/50 hover:bg-white hover:shadow-md transition-all duration-200 flex flex-col justify-between"
+                      className={`group p-3.5 rounded-xl transition-all duration-200 flex flex-col justify-between relative overflow-hidden ${
+                        (job.isFeatured || job.is_featured)
+                          ? getFeaturedCardBorderClass(job.companyMembershipTier)
+                          : 'border border-gray-100 hover:border-[#005c55] bg-white hover:shadow-md'
+                      }`}
                     >
+                      {(job.isFeatured || job.is_featured) && (
+                        <div className="absolute top-0 right-0 px-2 py-0.5 rounded-bl-lg bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-0.5 shadow-xs">
+                          <i className="fa-solid fa-fire text-[8px]"></i>
+                          HOT
+                        </div>
+                      )}
                       <div className="flex items-start gap-3">
                         <Link
                           to={`/jobs/${job.id}`}
@@ -1086,17 +1234,27 @@ export default function HomePage() {
                         <div className="flex-1 min-w-0">
                           <Link
                             to={`/jobs/${job.id}`}
-                            className="font-bold text-sm text-[#131b2e] group-hover:text-[#005c55] line-clamp-1 leading-snug transition-colors"
+                            className={`font-bold text-sm line-clamp-1 leading-snug transition-colors ${
+                              job.isFeatured ? 'text-slate-900 group-hover:text-amber-950 font-extrabold' : 'text-[#131b2e] group-hover:text-[#005c55]'
+                            }`}
                             title={job.title}
                           >
                             {job.title}
                           </Link>
                           <Link
                             to={`/companies/${job.companyId}`}
-                            className="text-xs text-gray-500 hover:text-[#005c55] line-clamp-1 mt-0.5 block"
-                            title={job.companyName}
+                            className={`text-xs mt-0.5 flex items-center gap-1 font-bold transition-colors hover:underline min-w-0 w-full overflow-hidden ${attractiveTierStyle.textClass}`}
+                            title={`Doanh nghiệp hạng ${attractiveTierStyle.label} - ${job.companyName}`}
                           >
-                            {job.companyName}
+                            <span className="truncate whitespace-nowrap">{job.companyName}</span>
+                            {attractiveTierStyle.icon && (
+                              <span className={`material-symbols-outlined text-[13px] shrink-0 ${attractiveTierStyle.iconColor}`}>
+                                {attractiveTierStyle.icon}
+                              </span>
+                            )}
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold shadow-2xs shrink-0 whitespace-nowrap ${attractiveTierStyle.badgeClass}`}>
+                              {attractiveTierStyle.label}
+                            </span>
                           </Link>
                           <div className="flex items-center gap-2 mt-2">
                             <span className="font-extrabold text-[#005c55] text-xs">
@@ -1133,13 +1291,17 @@ export default function HomePage() {
             </div>
 
             {/* Right Col (4 cols): Promotional Image & Banner */}
-            <div className="lg:col-span-4 space-y-6">
-              {/* Thẻ img bên cạnh Việc làm hấp dẫn (người dùng sẽ thêm src sau) */}
+            <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-20 self-start">
+              {/* Thẻ img bên cạnh Việc làm hấp dẫn */}
               <div className="rounded-2xl overflow-hidden border border-[#eaedff] shadow-sm bg-white">
                 <img
                   src="https://hanaminikata.com/image/757235976086093915/e0d8111697fc3d0e.webp"
                   alt="Banner Việc làm hấp dẫn"
                   className="w-full h-auto min-h-[160px] object-cover rounded-2xl block bg-slate-50"
+                  onError={(e) => {
+                    e.target.onerror = null;
+                    e.target.style.display = 'none';
+                  }}
                 />
               </div>
 
@@ -1159,78 +1321,168 @@ export default function HomePage() {
                     to="/jobs"
                     className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-white text-[#005c55] rounded-xl font-bold text-xs hover:bg-[#2fff8c] transition shadow"
                   >
-                    Khám phá ngay <i className="fa-solid fa-arrow-right text-[10px]"></i>
+                    <span>Khám phá ngay</span>
+                    <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
                   </Link>
                 </div>
+              </div>
+
+              {/* Side CTA: Tạo & Phân tích CV AI */}
+              <div className="rounded-2xl p-5 bg-gradient-to-br from-emerald-50 via-white to-teal-50/70 border border-emerald-200/80 shadow-xs space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#005c55] text-white flex items-center justify-center shadow-xs shrink-0">
+                    <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#005c55]">
+                      KiemJob AI CV
+                    </span>
+                    <h4 className="font-bold text-sm text-[#131b2e]">
+                      Tối ưu CV &amp; So khớp JD tự động
+                    </h4>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Tải CV lên để hệ thống AI phân tích kỹ năng, gợi ý việc làm phù hợp và đánh giá mức độ tương thích với từng vị trí.
+                </p>
+                <Link
+                  to="/cvs"
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all"
+                >
+                  <span className="material-symbols-outlined text-[16px]">description</span>
+                  <span>Quản lý &amp; Phân tích CV</span>
+                </Link>
               </div>
             </div>
           </div>
         </section>
 
         {/* --- 2.3 THƯƠNG HIỆU TIÊU BIỂU (#box-featured-brands) --- */}
+        {/* --- 2.3 BXH CÔNG TY TIÊU BIỂU THEO HẠNG HỘI VIÊN (#box-featured-brands) --- */}
         <section id="box-featured-brands" className="scroll-mt-6 bg-white rounded-2xl border border-[#eaedff] p-5 sm:p-6 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-100">
             <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-sm shrink-0">
+                <span className="material-symbols-outlined text-[22px]">leaderboard</span>
+              </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#131b2e] uppercase tracking-tight">
-                  Thương hiệu tiêu biểu
+                  BXH Công Ty Tiêu Biểu
                 </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Xếp hạng doanh nghiệp theo cấp bậc hội viên (Bạch kim • Vàng • Bạc • Đồng)
+                </p>
               </div>
             </div>
 
-            <Link
-              to="/companies"
-              className="text-sm font-bold text-[#005c55] hover:text-[#008060] hover:underline flex items-center gap-1"
-            >
-              Xem tất cả thương hiệu
-              <i className="fa-solid fa-chevron-right text-[10px]"></i>
-            </Link>
+            <div className="flex items-center gap-3">
+              <Link
+                to="/companies"
+                className="text-sm font-bold text-[#005c55] hover:text-[#008060] hover:underline flex items-center gap-1"
+              >
+                Xem tất cả
+                <i className="fa-solid fa-chevron-right text-[10px]"></i>
+              </Link>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={brandPage <= 1}
+                  onClick={() => setBrandPage((prev) => Math.max(1, prev - 1))}
+                  className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <i className="fa-solid fa-chevron-left text-xs"></i>
+                </button>
+                <span className="text-xs font-bold text-gray-500 px-1">
+                  {brandPage}/{brandTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={brandPage >= brandTotalPages}
+                  onClick={() => setBrandPage((prev) => Math.min(brandTotalPages, prev + 1))}
+                  className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <i className="fa-solid fa-chevron-right text-xs"></i>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <p className="text-xs sm:text-sm text-gray-500 pt-3 pb-4">
-            Khám phá các doanh nghiệp và tập đoàn hàng đầu đang tuyển dụng nhân tài cùng chế độ đãi ngộ hấp dẫn.
-          </p>
+          {/* Leaderboard List (6 x 5 trang) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-4">
+            {pagedRankedCompanies.map((comp, idx) => {
+              const rank = (brandPage - 1) * brandPageSize + idx + 1;
+              const tierStyle = getCompanyTierStyle(comp.membershipTier || 'bronze');
+              const isTop1 = rank === 1;
+              const isTop2 = rank === 2;
+              const isTop3 = rank === 3;
+              const rankBadgeClass = isTop1
+                ? 'bg-gradient-to-br from-amber-400 to-yellow-500 text-white shadow-sm ring-2 ring-amber-200'
+                : isTop2
+                  ? 'bg-gradient-to-br from-slate-300 to-slate-400 text-white shadow-sm ring-2 ring-slate-200'
+                  : isTop3
+                    ? 'bg-gradient-to-br from-orange-400 to-amber-700 text-white shadow-sm ring-2 ring-orange-200'
+                    : 'bg-slate-100 text-slate-600 border border-slate-200';
 
-          {/* Grid hiển thị các thương hiệu tiêu biểu từ API (hoàn toàn không hardcode) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
-            {companies.slice(0, 12).map((comp) => (
-              <Link
-                key={comp.id}
-                to={`/companies/${comp.id}`}
-                className="group p-3.5 rounded-xl border border-gray-100 hover:border-[#005c55] bg-gray-50/50 hover:bg-white hover:shadow-md transition-all duration-200 flex flex-col items-center text-center justify-between min-h-[145px]"
-              >
-                <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 p-1.5 flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform overflow-hidden">
-                  {comp.logoUrl ? (
-                    <img
-                      src={comp.logoUrl}
-                      alt={comp.name}
-                      className="w-full h-full object-contain"
-                      onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src = 'https://via.placeholder.com/60?text=Brand';
-                      }}
-                    />
-                  ) : (
-                    <span className="text-lg font-bold text-[#005c55]">
-                      {comp.name ? comp.name.charAt(0).toUpperCase() : 'B'}
-                    </span>
-                  )}
-                </div>
+              return (
+                <Link
+                  key={comp.id}
+                  to={`/companies/${comp.id}`}
+                  className={`group p-3.5 rounded-xl border transition-all duration-200 flex items-center gap-3.5 hover:shadow-md ${
+                    isTop1
+                      ? 'bg-gradient-to-r from-amber-50/70 via-white to-white border-amber-200 hover:border-amber-400'
+                      : 'bg-white border-gray-100 hover:border-[#005c55]'
+                  }`}
+                >
+                  {/* Rank Number */}
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 ${rankBadgeClass}`}>
+                    #{rank}
+                  </div>
 
-                <div className="mt-2.5 w-full">
-                  <h4 className="font-bold text-xs text-[#131b2e] group-hover:text-[#005c55] line-clamp-1 transition-colors" title={comp.name}>
-                    {comp.name}
-                  </h4>
-                  <span className="text-[10px] text-gray-400 block mt-0.5 truncate">
-                    {comp.companyType === 'big' ? 'Tập đoàn lớn' : 'Doanh nghiệp uy tín'}
+                  {/* Logo */}
+                  <div className="w-12 h-12 rounded-xl bg-white border border-gray-200 p-1 flex items-center justify-center shrink-0 overflow-hidden group-hover:scale-105 transition-transform">
+                    {comp.logoUrl ? (
+                      <img
+                        src={comp.logoUrl}
+                        alt={comp.name}
+                        className="w-full h-full object-contain"
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = 'https://via.placeholder.com/60?text=Brand';
+                        }}
+                      />
+                    ) : (
+                      <span className="text-base font-bold text-[#005c55]">
+                        {comp.name ? comp.name.charAt(0).toUpperCase() : 'B'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Info + Tier */}
+                  <div className="flex-1 min-w-0">
+                    <h4 className={`text-sm truncate transition-colors ${tierStyle.textClass}`} title={comp.name}>
+                      {comp.name}
+                    </h4>
+                    <div className="flex items-center gap-2 mt-1 flex-wrap">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${tierStyle.badgeClass}`}>
+                        {tierStyle.icon && (
+                          <span className={`material-symbols-outlined text-[12px] ${tierStyle.iconColor}`}>
+                            {tierStyle.icon}
+                          </span>
+                        )}
+                        <span>Hội viên {tierStyle.label}</span>
+                      </span>
+                      <span className="text-[11px] text-gray-400 truncate">
+                        {comp.companyType === 'big' ? 'Tập đoàn lớn' : 'Doanh nghiệp'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <span className="material-symbols-outlined text-gray-300 group-hover:text-[#005c55] group-hover:translate-x-0.5 transition-all text-[20px] shrink-0">
+                    chevron_right
                   </span>
-                </div>
-
-                <span className="mt-2 text-[10px] font-semibold text-[#005c55] bg-emerald-50 px-2 py-0.5 rounded-full group-hover:bg-[#005c55] group-hover:text-white transition-colors">
-                  Khám phá
-                </span>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
         </section>
       </div>
@@ -1256,26 +1508,26 @@ export default function HomePage() {
                 type="button"
                 disabled={categoryPage <= 0}
                 onClick={() => setCategoryPage((prev) => Math.max(0, prev - 1))}
-                className="w-9 h-9 rounded-xl border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                className="w-9 h-9 rounded-xl border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                <i className="fa-solid fa-chevron-left text-xs"></i>
+                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
               </button>
-              <span className="text-xs text-gray-400 font-medium px-1">
+              <span className="text-xs text-gray-500 font-bold px-1">
                 {categoryPage + 1} / {maxCategoryPages}
               </span>
               <button
                 type="button"
                 disabled={categoryPage >= maxCategoryPages - 1}
                 onClick={() => setCategoryPage((prev) => Math.min(maxCategoryPages - 1, prev + 1))}
-                className="w-9 h-9 rounded-xl border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                className="w-9 h-9 rounded-xl border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-[#005c55] disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                <i className="fa-solid fa-chevron-right text-xs"></i>
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
               </button>
             </div>
           </div>
 
-          {/* Categories Grid 4 Columns */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+          {/* Categories Grid 3 Columns (6 items/page = 2x3) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-4">
             {displayedCategories.map((cat) => {
               const iconClass = getCategoryIcon(cat.name);
               return (
@@ -1290,113 +1542,13 @@ export default function HomePage() {
                   <h3 className="font-bold text-sm text-[#131b2e] group-hover:text-[#005c55] line-clamp-1 transition-colors">
                     {cat.name}
                   </h3>
-                  <p className="text-xs text-gray-400 mt-1 font-medium">
-                    1.200+ việc làm mở
+                  <p className="text-xs text-[#005c55] mt-1 font-semibold inline-flex items-center gap-1">
+                    <span>Khám phá việc làm</span>
+                    <span className="material-symbols-outlined text-[14px] group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
                   </p>
                 </Link>
               );
             })}
-          </div>
-        </div>
-      </section>
-
-      {/* ========================================================= */}
-      {/* 4. NHÀ TUYỂN DỤNG NỔI BẬT (Diamond & VIP Employers)        */}
-      {/* ========================================================= */}
-      <section className="bg-[#faf8ff] py-14 border-t border-[#eaedff]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-            <div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#131b2e] tracking-tight">
-                Nhà tuyển dụng nổi bật
-              </h2>
-              <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                Khám phá môi trường làm việc lý tưởng từ các thương hiệu uy tín bậc nhất
-              </p>
-            </div>
-
-            <Link
-              to="/companies"
-              className="text-sm font-bold text-[#005c55] hover:text-[#008060] hover:underline flex items-center gap-1"
-            >
-              Xem tất cả nhà tuyển dụng
-              <i className="fa-solid fa-chevron-right text-[10px]"></i>
-            </Link>
-          </div>
-
-          {/* Employers Grid 4 Columns */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {companies.slice(0, 8).map((comp) => (
-              <Link
-                key={comp.id}
-                to={`/companies/${comp.id}`}
-                className="group bg-white rounded-2xl border border-[#eaedff] hover:border-[#005c55] hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col justify-between"
-              >
-                {/* Banner Header */}
-                <div className="h-20 bg-gradient-to-r from-[#005c55]/10 via-[#008060]/20 to-emerald-100 relative">
-                  <div className="absolute top-2 right-2">
-                    <span className="bg-white/90 backdrop-blur-sm text-amber-600 text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 border border-amber-200">
-                      <i className="fa-solid fa-gem text-[9px]"></i> TOP
-                    </span>
-                  </div>
-                </div>
-
-                {/* Company Content */}
-                <div className="px-4 pb-4 -mt-8 flex flex-col items-center text-center flex-1">
-                  <div className="w-16 h-16 rounded-2xl bg-white border-2 border-white shadow-md p-1.5 overflow-hidden flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    {comp.logoUrl ? (
-                      <img
-                        src={comp.logoUrl}
-                        alt={comp.name}
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = 'https://via.placeholder.com/60?text=Logo';
-                        }}
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-emerald-50 text-[#005c55] flex items-center justify-center font-bold text-xl rounded-xl">
-                        {comp.name.charAt(0)}
-                      </div>
-                    )}
-                  </div>
-
-                  <h3 className="font-bold text-sm text-[#131b2e] group-hover:text-[#005c55] line-clamp-1 mt-3 transition-colors">
-                    {comp.name}
-                  </h3>
-                  <p className="text-xs text-gray-400 mt-1 line-clamp-2 leading-relaxed">
-                    {comp.description || 'Doanh nghiệp uy tín hàng đầu trong lĩnh vực hoạt động.'}
-                  </p>
-
-                  <div className="mt-4 pt-3 border-t border-gray-100 w-full flex items-center justify-between text-xs text-gray-500">
-                    <span className="font-semibold text-[#005c55] bg-emerald-50 px-2 py-0.5 rounded">
-                      Đang tuyển dụng
-                    </span>
-                    <span className="group-hover:translate-x-1 transition-transform text-[#005c55] font-bold flex items-center gap-1">
-                      Chi tiết <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-
-          {/* Bottom Brand Carousel / Partner Logos Strip */}
-          <div className="mt-12 pt-8 border-t border-gray-200/60">
-            <p className="text-center text-xs font-bold text-gray-400 uppercase tracking-widest mb-6">
-              Đồng hành cùng 10.000+ doanh nghiệp hàng đầu Việt Nam
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-8 md:gap-14 opacity-60 grayscale hover:grayscale-0 transition-all duration-300">
-              {companies.slice(0, 8).map((comp) => (
-                <Link
-                  key={comp.id}
-                  to={`/companies/${comp.id}`}
-                  className="text-sm font-extrabold text-gray-600 hover:text-[#005c55] tracking-tight transition-colors"
-                >
-                  {comp.name}
-                </Link>
-              ))}
-            </div>
           </div>
         </div>
       </section>

@@ -1,4 +1,4 @@
-﻿import { apiClient } from './client';
+import { apiClient } from './client';
 import { USER } from '../../config/storageKeys';
 import { ROLES } from '../../domain/constants/roles';
 
@@ -184,6 +184,15 @@ export const jobPostApi = {
     return await apiClient.delete(
       `/job-posts/${jobId}/details/${detailId}`
     );
+  },
+
+  /**
+   * Lấy danh sách kỹ năng chuẩn của hệ thống (phục vụ gợi ý autocomplete).
+   * Backend: GET /api/skills
+   */
+  getAllSkills: async () => {
+    const data = await apiClient.get('/skills');
+    return data?.data !== undefined ? data.data : data;
   },
 
   /**

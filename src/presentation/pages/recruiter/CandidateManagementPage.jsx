@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { jobPostApi } from '../../../infrastructure/api/jobPostApi';
 import { applicationApi } from '../../../infrastructure/api/applicationApi';
@@ -8,8 +8,9 @@ import ApplicantTable from '../../components/recruiter/ApplicantTable';
 import CvDetailModal from '../../components/recruiter/CvDetailModal';
 
 export default function CandidateManagementPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const applicationIdParam = searchParams.get('applicationId');
+  const autoOpenedAppIdRef = useRef(null);
 
   const [jobPosts, setJobPosts] = useState([]);
   const [filterJob, setFilterJob] = useState('all');
@@ -23,7 +24,7 @@ export default function CandidateManagementPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Hook chấm điểm AI trong phiên
-  const { scores: aiScores, scoreOne } = useAiScores();
+  const { scores: aiScores, scoreOne, loadSavedScore } = useAiScores();
 
   const { openChatWithCandidate } = useRecruiterChat() || {};
 
@@ -138,15 +139,15 @@ const handleOpenCv = async (app) => {
         ...updated,
       }));
 
-      // Đồng bộ trạng thái trong danh sách
+      // Đồng bộ trạng thái trong danh sách (chỉ tạo mảng mới khi status thực sự thay đổi)
       if (updated.status) {
-        setApplications((prev) =>
-          prev.map((a) =>
-            a.id === app.id
-              ? { ...a, status: updated.status }
-              : a
-          )
-        );
+        setApplications((prev) => {
+          const target = prev.find((a) => a.id === app.id);
+          if (!target || target.status === updated.status) return prev;
+          return prev.map((a) =>
+            a.id === app.id ? { ...a, status: updated.status } : a
+          );
+        });
       }
     }
 } catch (err) {
@@ -154,11 +155,20 @@ const handleOpenCv = async (app) => {
   }
 };
 
-  // Tự động mở modal chi tiết CV khi có applicationId trên URL
+  // Tự động mở modal chi tiết CV 1 lần duy nhất cho mỗi applicationId trên URL
   useEffect(() => {
-    if (!loading && applicationIdParam && applications.length > 0) {
+    if (!applicationIdParam) {
+      autoOpenedAppIdRef.current = null;
+      return;
+    }
+    if (
+      !loading &&
+      applications.length > 0 &&
+      autoOpenedAppIdRef.current !== String(applicationIdParam)
+    ) {
       const target = applications.find((a) => String(a.id) === String(applicationIdParam));
       if (target) {
+        autoOpenedAppIdRef.current = String(applicationIdParam);
         handleOpenCv(target);
       }
     }
@@ -288,7 +298,8 @@ const handleOpenCv = async (app) => {
         onChangeStatus={handleChangeStatus}
         onBulkChange={handleBulkChangeStatus}
         onOpenCv={handleOpenCv}
-        onRescore={scoreOne}
+        onRescore={(appId) => scoreOne(appId, true)}
+        onLoadSavedScore={loadSavedScore}
         aiScores={aiScores}
         showJobColumn={true}
         loading={loading}
@@ -301,10 +312,17 @@ const handleOpenCv = async (app) => {
           onClose={() => {
             setIsModalOpen(false);
             setModalCandidate(null);
+            if (searchParams.has('applicationId')) {
+              const nextParams = new URLSearchParams(searchParams);
+              nextParams.delete('applicationId');
+              setSearchParams(nextParams, { replace: true });
+            }
           }}
           candidate={modalCandidate}
           jobTitle={modalCandidate?.jobTitle || modalCandidate?.title}
           aiScoreData={modalCandidate ? aiScores[modalCandidate.id]?.data : null}
+          onScoreApplication={scoreOne}
+          onLoadSavedScore={loadSavedScore}
           onUpdateStatus={(appId, newStatus) => {
             setApplications((prev) =>
               prev.map((a) => (a.id === appId ? { ...a, status: newStatus } : a))

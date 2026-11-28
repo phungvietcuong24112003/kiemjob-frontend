@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getApprovedCompanies } from '../../../infrastructure/api/companyApi';
+import CompanyTierBadge from '../../components/common/CompanyTierBadge';
 
 export default function CompanyPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -300,15 +301,19 @@ export default function CompanyPage() {
                       className="w-16 h-16 rounded-2xl object-contain bg-white p-1.5 border-2 border-white shadow-md -mt-8 relative z-10"
                     />
 
-                    <div className="mt-3 flex items-center justify-between">
-                      <h3 className="text-lg font-bold text-[#131b2e] group-hover:text-[#005c55] transition-colors">
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <h3 className="text-lg font-bold text-[#131b2e] group-hover:text-[#005c55] transition-colors truncate">
                         {comp.name}
                       </h3>
                       {comp.verified && (
-                        <span className="material-symbols-outlined text-[#005c55] text-[20px] fill" title="Doanh nghiệp đã xác minh">
+                        <span className="material-symbols-outlined text-[#005c55] text-[20px] fill shrink-0" title="Doanh nghiệp đã xác minh">
                           verified
                         </span>
                       )}
+                    </div>
+
+                    <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                      <CompanyTierBadge tier={comp.membershipTier || 'bronze'} size="xs" />
                     </div>
 
                     <button

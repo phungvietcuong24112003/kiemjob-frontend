@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   getCvs,
@@ -44,6 +44,20 @@ function formatDate(dateStr) {
   }
 }
 
+/**
+ * 8 nhóm tiêu chí chấm điểm chất lượng CV (Thang 100 điểm)
+ */
+const CRITERIA_DEFINITIONS = [
+  { key: 'personalInfo', scoreKey: 'personalInfoScore', label: 'Thông tin cá nhân & liên hệ', icon: 'contact_page', maxScore: 10 },
+  { key: 'introduction', scoreKey: 'objectiveScore', label: 'Mục tiêu nghề nghiệp / Giới thiệu', icon: 'flag', maxScore: 10 },
+  { key: 'skills', scoreKey: 'skillScore', label: 'Kỹ năng chuyên môn', icon: 'psychology', maxScore: 20 },
+  { key: 'experience', scoreKey: 'experienceScore', label: 'Kinh nghiệm làm việc', icon: 'work', maxScore: 20 },
+  { key: 'projects', scoreKey: 'projectScore', label: 'Dự án thực tế & Định lượng', icon: 'terminal', maxScore: 20 },
+  { key: 'education', scoreKey: 'educationScore', label: 'Học vấn & Trình độ', icon: 'school', maxScore: 10 },
+  { key: 'certificates', scoreKey: 'certificateScore', label: 'Chứng chỉ & Ngoại ngữ', icon: 'military_tech', maxScore: 5 },
+  { key: 'format', scoreKey: 'formatScore', label: 'Cấu trúc & Trình bày', icon: 'format_align_left', maxScore: 5 },
+];
+
 export default function CvListPage() {
   const navigate = useNavigate();
 
@@ -81,6 +95,7 @@ export default function CvListPage() {
   // Public CV Toggle Modal State
   const [confirmPublicCv, setConfirmPublicCv] = useState(null);
   const [isTogglingPublic, setIsTogglingPublic] = useState(false);
+  const [parsingError, setParsingError] = useState(null); // { code, message, cvTitle }
 
   // PDF Preview Modal State
   const [previewPdf, setPreviewPdf] = useState(null); // { title, downloadUrl, fileName, versionNo, size }
@@ -92,6 +107,163 @@ export default function CvListPage() {
   const [targetJobTitle, setTargetJobTitle] = useState('');
   const [scoringError, setScoringError] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [isSlowScoring, setIsSlowScoring] = useState(false);
+
+  // Nhắc nhở người dùng nếu hệ thống AI gặp Cold Start
+  useEffect(() => {
+    let timer;
+    if (isScoring) {
+      setIsSlowScoring(false);
+      timer = setTimeout(() => {
+        setIsSlowScoring(true);
+      }, 3500);
+    } else {
+      setIsSlowScoring(false);
+    }
+    return () => clearTimeout(timer);
+  }, [isScoring]);
+
+  // Chuẩn hóa danh sách ưu điểm nổi bật từ kết quả AI
+  const strengthsList = useMemo(() => {
+    if (!scoringResult) return [];
+    if (Array.isArray(scoringResult.strengths) && scoringResult.strengths.length > 0) return scoringResult.strengths;
+    if (Array.isArray(scoringResult.parsedData?.strengths) && scoringResult.parsedData.strengths.length > 0) return scoringResult.parsedData.strengths;
+
+    // Fallback thông minh: Tự động trích xuất các ưu điểm từ 8 nhóm tiêu chí đạt điểm tốt (>= 75%)
+    const derived = [];
+    const scoring = scoringResult.parsedData?.scoring || {};
+
+    // 1. Thông tin cá nhân & liên hệ
+    const pScore = scoring.personalInfo?.score ?? scoring.personalInfoScore ?? 0;
+    const pMax = scoring.personalInfo?.maxScore ?? 10;
+    if (pMax > 0 && pScore / pMax >= 0.75) {
+      derived.push(scoring.personalInfo?.reason || 'Thông tin cá nhân và phương thức liên hệ đầy đủ, rõ ràng và chuyên nghiệp.');
+    }
+
+    // 2. Kỹ năng chuyên môn
+    const sScore = scoring.skills?.score ?? scoring.skillScore ?? 0;
+    const sMax = scoring.skills?.maxScore ?? 20;
+    if (sMax > 0 && sScore / sMax >= 0.75) {
+      derived.push(scoring.skills?.reason || 'Kỹ năng chuyên môn phong phú và phù hợp với định hướng công việc.');
+    }
+
+    // 3. Kinh nghiệm làm việc
+    const eScore = scoring.experience?.score ?? scoring.experienceScore ?? 0;
+    const eMax = scoring.experience?.maxScore ?? 20;
+    if (eMax > 0 && eScore / eMax >= 0.75) {
+      derived.push(scoring.experience?.reason || 'Kinh nghiệm làm việc có các mốc thời gian rõ ràng, thể hiện quá trình công tác ổn định.');
+    }
+
+    // 4. Dự án thực tế & Định lượng
+    const prScore = scoring.projects?.score ?? scoring.projectScore ?? 0;
+    const prMax = scoring.projects?.maxScore ?? 20;
+    if (prMax > 0 && prScore / prMax >= 0.75) {
+      derived.push(scoring.projects?.reason || 'Dự án thực tế được trình bày rõ ràng và có số liệu định lượng thành tích cụ thể.');
+    }
+
+    // 5. Học vấn
+    const eduScore = scoring.education?.score ?? scoring.educationScore ?? 0;
+    const eduMax = scoring.education?.maxScore ?? 10;
+    if (eduMax > 0 && eduScore / eduMax >= 0.75) {
+      derived.push(scoring.education?.reason || 'Học vấn đạt trình độ chuẩn mực tại cơ sở đào tạo chuyên ngành.');
+    }
+
+    // 6. Chứng chỉ & Ngoại ngữ
+    const certScore = scoring.certificates?.score ?? scoring.certificateScore ?? 0;
+    const certMax = scoring.certificates?.maxScore ?? 5;
+    if (certMax > 0 && certScore / certMax >= 0.75) {
+      derived.push(scoring.certificates?.reason || 'Có chứng chỉ chuyên môn hoặc ngoại ngữ bổ trợ, tạo điểm cộng uy tín.');
+    }
+
+    // 7. Cấu trúc & Định dạng
+    const fScore = scoring.format?.score ?? scoring.formatScore ?? 0;
+    const fMax = scoring.format?.maxScore ?? 5;
+    if (fMax > 0 && fScore / fMax >= 0.75) {
+      derived.push(scoring.format?.reason || 'Bố cục CV có cấu trúc hợp lý, độ dài cân đối và dễ theo dõi.');
+    }
+
+    // Fallback tổng quát nếu điểm CV khá tốt mà các tiêu chí chưa khớp
+    if (derived.length === 0 && (Number(scoringResult.qualityScore) || 0) >= 40) {
+      derived.push('Hồ sơ đã bước đầu thiết lập được khung thông tin cá nhân và định hướng nghề nghiệp.');
+    }
+
+    return derived;
+  }, [scoringResult]);
+
+  // Chuẩn hóa danh sách nhược điểm / hạn chế từ kết quả AI
+  const weaknessesList = useMemo(() => {
+    if (!scoringResult) return [];
+    if (Array.isArray(scoringResult.weaknesses) && scoringResult.weaknesses.length > 0) return scoringResult.weaknesses;
+    if (Array.isArray(scoringResult.parsedData?.weaknesses) && scoringResult.parsedData.weaknesses.length > 0) return scoringResult.parsedData.weaknesses;
+
+    // Fallback thông minh: Trích xuất từ các tiêu chí điểm dưới chuẩn (< 60%)
+    const derived = [];
+    const scoring = scoringResult.parsedData?.scoring || {};
+
+    const pScore = scoring.personalInfo?.score ?? scoring.personalInfoScore ?? 10;
+    const pMax = scoring.personalInfo?.maxScore ?? 10;
+    if (pMax > 0 && pScore / pMax < 0.6) {
+      derived.push(scoring.personalInfo?.reason || 'Hồ sơ còn thiếu một số phương thức liên lạc trực tiếp hoặc liên kết chuyên môn.');
+    }
+
+    const oScore = scoring.introduction?.score ?? scoring.objectiveScore ?? 10;
+    const oMax = scoring.introduction?.maxScore ?? 10;
+    if (oMax > 0 && oScore / oMax < 0.6) {
+      derived.push(scoring.introduction?.reason || 'Phần mục tiêu nghề nghiệp còn khá ngắn, chưa làm nổi bật định hướng dài hạn.');
+    }
+
+    const sScore = scoring.skills?.score ?? scoring.skillScore ?? 20;
+    const sMax = scoring.skills?.maxScore ?? 20;
+    if (sMax > 0 && sScore / sMax < 0.6) {
+      derived.push(scoring.skills?.reason || 'Số lượng kỹ năng chuyên môn còn ít hoặc chưa được phân nhóm danh mục rõ ràng.');
+    }
+
+    const eScore = scoring.experience?.score ?? scoring.experienceScore ?? 20;
+    const eMax = scoring.experience?.maxScore ?? 20;
+    if (eMax > 0 && eScore / eMax < 0.6) {
+      derived.push(scoring.experience?.reason || 'Thông tin kinh nghiệm làm việc còn ít hoặc chưa có mốc thời gian công tác cụ thể.');
+    }
+
+    const prScore = scoring.projects?.score ?? scoring.projectScore ?? 20;
+    const prMax = scoring.projects?.maxScore ?? 20;
+    if (prMax > 0 && prScore / prMax < 0.6) {
+      derived.push(scoring.projects?.reason || 'Mô tả dự án chưa thể hiện số liệu định lượng hoặc kết quả đo lường thành tích thực tế.');
+    }
+
+    return derived;
+  }, [scoringResult]);
+
+  // Chuẩn hóa danh sách gợi ý cải thiện từ kết quả AI
+  const suggestionsList = useMemo(() => {
+    if (!scoringResult) return [];
+    if (Array.isArray(scoringResult.suggestions)) return scoringResult.suggestions;
+    if (typeof scoringResult.suggestions === 'string' && scoringResult.suggestions.trim()) {
+      return scoringResult.suggestions.split('\n').map((s) => s.trim()).filter(Boolean);
+    }
+    if (Array.isArray(scoringResult.parsedData?.gaps)) return scoringResult.parsedData.gaps;
+    return [];
+  }, [scoringResult]);
+
+  // Chuẩn hóa danh sách kỹ năng bóc tách được từ CV
+  const extractedSkills = useMemo(() => {
+    if (!scoringResult) return [];
+    if (Array.isArray(scoringResult.skills) && scoringResult.skills.length > 0) return scoringResult.skills;
+    if (Array.isArray(scoringResult.parsedData?.searchProfile?.skills)) return scoringResult.parsedData.searchProfile.skills;
+    if (Array.isArray(scoringResult.parsedData?.skills)) return scoringResult.parsedData.skills;
+    return [];
+  }, [scoringResult]);
+
+  // Chuẩn hóa tóm tắt chuyên môn
+  const summaryText = useMemo(() => {
+    if (!scoringResult) return '';
+    if (scoringResult.summary && typeof scoringResult.summary === 'string' && scoringResult.summary.trim()) {
+      return scoringResult.summary.trim();
+    }
+    if (scoringResult.parsedData?.summary && typeof scoringResult.parsedData.summary === 'string') {
+      return scoringResult.parsedData.summary.trim();
+    }
+    return '';
+  }, [scoringResult]);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -362,7 +534,18 @@ export default function CvListPage() {
       setConfirmPublicCv(null);
     } catch (err) {
       console.error('Lỗi khi đổi trạng thái công khai:', err);
-      showToast(err.message || 'Không thể đổi trạng thái công khai của CV.', 'error');
+      const errCode = err?.data?.code || err?.code;
+      const errMessage = err?.data?.message || err?.message;
+      if (errCode && ['NO_TEXT', 'NO_PDF', 'ENCRYPTED', 'TOO_LARGE', 'PERMISSION_DENIED', 'PARSE_ERROR'].includes(errCode)) {
+        setConfirmPublicCv(null);
+        setParsingError({
+          code: errCode,
+          message: errMessage,
+          cvTitle: cv.title,
+        });
+      } else {
+        showToast(errMessage || 'Không thể đổi trạng thái công khai của CV.', 'error');
+      }
     } finally {
       setIsTogglingPublic(false);
     }
@@ -604,10 +787,7 @@ export default function CvListPage() {
                           clearSelectedFile();
                         }}
                         className="inline-flex items-center gap-1 text-xs text-[#ba1a1a] hover:underline pt-1 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">cancel</span>
-                        <span>Chọn lại file khác</span>
-                      </button>
+                      >                      </button>
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1202,48 +1382,134 @@ export default function CvListPage() {
       {confirmPublicCv && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 animate-fadeIn space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#005c55] flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-[28px]">public</span>
+            {isTogglingPublic ? (
+              <div className="py-6 flex flex-col items-center justify-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-full border-4 border-[#005c55]/20 border-t-[#005c55] animate-spin" />
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-800">Đang phân tích CV và kích hoạt tìm việc...</p>
+                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                    Hệ thống đang tự động trích xuất kỹ năng, kinh nghiệm và học vấn từ file PDF để kết nối với nhà tuyển dụng phù hợp.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#005c55] flex items-center justify-center mx-auto">
+                  <span className="material-symbols-outlined text-[28px]">public</span>
+                </div>
+
+                <div className="text-center">
+                  <h3 className="text-base font-bold text-slate-900">Bật công khai tìm việc?</h3>
+                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">
+                    Bạn có muốn mở công khai CV <strong className="text-slate-800">"{confirmPublicCv.title}"</strong> để Nhà tuyển dụng có thể tìm thấy và xem hồ sơ của bạn?
+                  </p>
+                  <div className="text-[11px] text-amber-800 bg-amber-50 p-3 rounded-2xl border border-amber-200 mt-3 text-left space-y-1">
+                    <p className="font-bold flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[15px] text-amber-600">info</span>
+                      <span>Quy định hệ thống:</span>
+                    </p>
+                    <p>
+                      Mỗi tài khoản chỉ có duy nhất <strong>1 CV được mở công khai</strong>. Khi bật CV này, các CV công khai trước đó của bạn (nếu có) sẽ tự động chuyển về chế độ riêng tư.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPublicCv(null)}
+                    className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => executeSetPublic(confirmPublicCv, true)}
+                    className="px-5 py-2.5 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+                  >
+                    <span>Đồng ý mở công khai</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6.2 MODAL: CV PARSING ERROR & GUIDANCE                                     */}
+      {/* ========================================================================= */}
+      {parsingError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 animate-fadeIn space-y-4">
+            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
+              parsingError.code === 'NO_TEXT' ? 'bg-amber-100 text-amber-700' :
+              parsingError.code === 'ENCRYPTED' ? 'bg-purple-100 text-purple-700' :
+              parsingError.code === 'NO_PDF' ? 'bg-blue-100 text-blue-700' :
+              'bg-red-100 text-red-700'
+            }`}>
+              <span className="material-symbols-outlined text-[28px]">
+                {parsingError.code === 'NO_TEXT' ? 'document_scanner' :
+                 parsingError.code === 'ENCRYPTED' ? 'lock' :
+                 parsingError.code === 'NO_PDF' ? 'picture_as_pdf' :
+                 'warning'}
+              </span>
             </div>
 
-            <div className="text-center">
-              <h3 className="text-base font-bold text-slate-900">Bật công khai tìm việc?</h3>
-              <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                Bạn có muốn mở công khai CV <strong className="text-slate-800">"{confirmPublicCv.title}"</strong> để Nhà tuyển dụng có thể tìm thấy và xem hồ sơ của bạn?
+            <div className="text-center space-y-2">
+              <h3 className="text-base font-bold text-slate-900">
+                {parsingError.code === 'NO_TEXT' && 'Không thể đọc nội dung văn bản'}
+                {parsingError.code === 'NO_PDF' && 'Chưa có file PDF'}
+                {parsingError.code === 'ENCRYPTED' && 'File PDF bị khóa mật khẩu'}
+                {parsingError.code === 'TOO_LARGE' && 'Dung lượng file vượt quá giới hạn'}
+                {parsingError.code === 'PERMISSION_DENIED' && 'Không có quyền truy cập'}
+                {(!['NO_TEXT', 'NO_PDF', 'ENCRYPTED', 'TOO_LARGE', 'PERMISSION_DENIED'].includes(parsingError.code)) && 'Không thể phân tích CV'}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {parsingError.message}
               </p>
-              <div className="text-[11px] text-amber-800 bg-amber-50 p-3 rounded-2xl border border-amber-200 mt-3 text-left space-y-1">
-                <p className="font-bold flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[15px] text-amber-600">info</span>
-                  <span>Quy định hệ thống:</span>
+
+              {/* Actionable guidance box */}
+              <div className="text-[11px] text-slate-700 bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-left space-y-1.5 mt-2">
+                <p className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[15px] text-[#005c55]">tips_and_updates</span>
+                  <span>Hướng dẫn khắc phục:</span>
                 </p>
-                <p>
-                  Mỗi tài khoản chỉ có duy nhất <strong>1 CV được mở công khai</strong>. Khi bật CV này, các CV công khai trước đó của bạn (nếu có) sẽ tự động chuyển về chế độ riêng tư.
-                </p>
+                {parsingError.code === 'NO_TEXT' && (
+                  <p className="text-slate-600">
+                    CV của bạn có thể là <strong>ảnh scan hoặc bản thiết kế xuất dạng ảnh</strong>. Vui lòng xuất lại file PDF từ Word, Google Docs hoặc Canva ở định dạng văn bản (Text PDF) và nhấn <strong>Cập nhật PDF</strong>.
+                  </p>
+                )}
+                {parsingError.code === 'NO_PDF' && (
+                  <p className="text-slate-600">
+                    Vui lòng tải lên file PDF cho CV này bằng cách nhấn nút <strong>Cập nhật PDF</strong> trên danh sách CV trước khi bật công khai.
+                  </p>
+                )}
+                {parsingError.code === 'ENCRYPTED' && (
+                  <p className="text-slate-600">
+                    Vui lòng gỡ bỏ mật khẩu hoặc quyền hạn chế sao chép trên file PDF rồi tải lên lại.
+                  </p>
+                )}
+                {parsingError.code === 'TOO_LARGE' && (
+                  <p className="text-slate-600">
+                    Vui lòng nén file PDF xuống dưới 10MB trước khi tải lên.
+                  </p>
+                )}
+                {(!['NO_TEXT', 'NO_PDF', 'ENCRYPTED', 'TOO_LARGE'].includes(parsingError.code)) && (
+                  <p className="text-slate-600">
+                    Vui lòng kiểm tra lại cấu trúc file PDF hoặc xuất lại file PDF mới từ phần mềm soạn thảo.
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex justify-center pt-2">
               <button
                 type="button"
-                onClick={() => setConfirmPublicCv(null)}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                onClick={() => setParsingError(null)}
+                className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow transition-all cursor-pointer"
               >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                onClick={() => executeSetPublic(confirmPublicCv, true)}
-                disabled={isTogglingPublic}
-                className="px-5 py-2.5 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
-              >
-                {isTogglingPublic ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Đang cập nhật...</span>
-                  </>
-                ) : (
-                  <span>Đồng ý mở công khai</span>
-                )}
+                Đã hiểu và sẽ kiểm tra lại
               </button>
             </div>
           </div>
@@ -1254,202 +1520,311 @@ export default function CvListPage() {
       {/* 7. MODAL: AI SCORING CV                                                   */}
       {/* ========================================================================= */}
       {scoringCv && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 animate-fadeIn max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl w-full max-w-4xl shadow-2xl border border-slate-200 animate-fadeIn max-h-[92vh] flex flex-col overflow-hidden">
             {/* Header */}
-            <div className="p-5 bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-between rounded-t-3xl">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[24px]">auto_awesome</span>
+            <div className="px-6 py-4.5 bg-gradient-to-r from-[#005c55] via-teal-700 to-emerald-600 text-white flex items-center justify-between shrink-0 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center text-amber-300 shadow-inner shrink-0">
+                  <span className="material-symbols-outlined text-[24px]">auto_awesome</span>
+                </div>
                 <div>
-                  <h3 className="font-bold text-base">Chấm điểm CV bằng AI</h3>
-                  <p className="text-xs text-white/80 mt-0.5 truncate max-w-[240px]">{scoringCv.title}</p>
+                  <h3 className="font-bold text-base leading-tight">Chấm điểm & Đánh giá chất lượng CV (AI)</h3>
+                  <p className="text-xs text-white/80 mt-0.5 truncate max-w-md sm:max-w-xl font-medium">{scoringCv.title}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => { setScoringCv(null); setScoringResult(null); setScoringError(''); }}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/20 transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/20 transition-all cursor-pointer"
+                title="Đóng"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              {/* Input: Vị trí muốn ứng tuyển */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Vị trí muốn ứng tuyển <span className="text-slate-400">(tuỳ chọn)</span>
-                </label>
-                <input
-                  type="text"
-                  value={targetJobTitle}
-                  onChange={(e) => setTargetJobTitle(e.target.value)}
-                  placeholder="VD: Lập trình viên Java, Kỹ sư Frontend..."
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
-                  disabled={isScoring}
-                />
-                <p className="mt-1 text-[11px] text-slate-400">AI sẽ đánh giá CV phù hợp với vị trí này. Để trống nếu muốn đánh giá tổng quát.</p>
+            {/* Scrollable Content */}
+            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+              {/* Input: Vị trí muốn ứng tuyển & Action button trên cùng 1 hàng */}
+              <div className="p-4 bg-slate-50/90 rounded-2xl border border-slate-200/80">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                  <div className="flex-1">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                      <span>Vị trí mục tiêu <span className="text-slate-400 font-normal">(tuỳ chọn)</span></span>
+                      <span className="text-[11px] text-slate-400 font-normal hidden sm:inline">AI sẽ căn cứ vị trí này để đánh giá độ phù hợp</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={targetJobTitle}
+                        onChange={(e) => setTargetJobTitle(e.target.value)}
+                        placeholder="VD: Lập trình viên Java, Frontend React, Chuyên viên Marketing, Kế toán..."
+                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#005c55]/20 focus:border-[#005c55] transition-all"
+                        disabled={isScoring}
+                      />
+                      <span className="material-symbols-outlined text-[18px] text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2">
+                        badge
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExecuteScore}
+                    disabled={isScoring || loadingHistory}
+                    className={`px-6 py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm shrink-0 h-[38px] ${
+                      isScoring || loadingHistory
+                        ? 'bg-slate-300 cursor-not-allowed shadow-none'
+                        : 'bg-gradient-to-r from-[#005c55] to-teal-600 hover:from-[#004843] hover:to-teal-700 hover:shadow active:scale-[0.99]'
+                    }`}
+                  >
+                    {isScoring ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>AI đang phân tích...</span>
+                      </>
+                    ) : scoringResult ? (
+                      <>
+                        <span className="material-symbols-outlined text-[18px]">refresh</span>
+                        <span>Chấm điểm lại</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+                        <span>Bắt đầu chấm điểm CV</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
-              {/* Action buttons */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExecuteScore}
-                  disabled={isScoring || loadingHistory}
-                  className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    isScoring || loadingHistory
-                      ? 'bg-slate-300 cursor-not-allowed'
-                      : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md'
-                  }`}
-                >
-                  {isScoring ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Đang phân tích...</span>
-                    </>
-                  ) : scoringResult ? (
-                    <>
-                      <span className="material-symbols-outlined text-[16px]">refresh</span>
-                      <span>Chấm điểm lại</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-                      <span>Bắt đầu chấm điểm</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              {/* Cold Start Notice */}
+              {isSlowScoring && isScoring && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-800 flex items-start gap-2.5 animate-fadeIn">
+                  <span className="material-symbols-outlined text-amber-600 text-[18px] shrink-0 mt-0.5 animate-spin">sync</span>
+                  <div className="flex-1 text-[11px] leading-relaxed">
+                    <p className="font-semibold text-amber-900">Dịch vụ AI đang khởi động phiên làm việc mới...</p>
+                    <p className="text-amber-700/90 mt-0.5">Thời gian khởi động lần đầu từ máy chủ có thể mất 15-30 giây. Vui lòng kiên nhẫn đợi một chút nhé!</p>
+                  </div>
+                </div>
+              )}
 
               {/* Error message */}
               {scoringError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
-                  <span className="material-symbols-outlined text-[16px] text-red-500 shrink-0 mt-0.5">error</span>
-                  <span>{scoringError}</span>
+                <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2.5 animate-fadeIn">
+                  <span className="material-symbols-outlined text-[18px] text-red-500 shrink-0 mt-0.5">error</span>
+                  <div className="flex-1 leading-relaxed">
+                    <p className="font-semibold text-red-800">Không thể hoàn tất chấm điểm</p>
+                    <p className="text-[11px] text-red-600 mt-0.5">{scoringError}</p>
+                  </div>
                 </div>
               )}
 
               {/* Loading history */}
               {loadingHistory && !scoringResult && (
-                <div className="flex items-center justify-center py-6 text-slate-400 text-xs gap-2">
-                  <span className="w-4 h-4 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
-                  <span>Đang tải kết quả trước đó...</span>
+                <div className="flex flex-col items-center justify-center py-10 text-slate-400 text-xs gap-2.5">
+                  <span className="w-6 h-6 border-2 border-[#005c55] border-t-transparent rounded-full animate-spin" />
+                  <span className="text-slate-600 font-medium">Đang tải kết quả phân tích trước đó...</span>
                 </div>
               )}
 
-              {/* Results */}
+              {/* Results Section */}
               {scoringResult && (
-                <div className="space-y-4 animate-fadeIn">
-                  {/* Overall Score */}
-                  {(() => {
-                    const score = Number(scoringResult.qualityScore) || 0;
-                    const color = score >= 80 ? 'emerald' : score >= 50 ? 'amber' : 'red';
-                    const colorClasses = {
-                      emerald: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', ring: 'ring-emerald-500', badge: 'bg-emerald-500' },
-                      amber: { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', ring: 'ring-amber-500', badge: 'bg-amber-500' },
-                      red: { bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-700', ring: 'ring-red-500', badge: 'bg-red-500' },
-                    }[color];
-                    const label = score >= 80 ? 'Xuất sắc' : score >= 60 ? 'Tốt' : score >= 40 ? 'Trung bình' : 'Cần cải thiện';
-                    return (
-                      <div className={`p-4 rounded-2xl ${colorClasses.bg} border ${colorClasses.border} flex items-center gap-4`}>
-                        <div className={`w-16 h-16 rounded-2xl ${colorClasses.badge} text-white flex flex-col items-center justify-center shrink-0 shadow-md`}>
-                          <span className="text-2xl font-black leading-none">{score}</span>
-                          <span className="text-[9px] font-bold opacity-80">/100</span>
-                        </div>
-                        <div className="min-w-0">
-                          <p className={`text-sm font-bold ${colorClasses.text}`}>Điểm tổng quát: {label}</p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">Tính trên cơ sở: Kỹ năng (40%), Kinh nghiệm (40%), Học vấn (20%)</p>
-                        </div>
-                      </div>
-                    );
-                  })()}
+                <div className="space-y-5 animate-fadeIn pt-1">
+                  {/* Row 1: Overall Score Card (bên trái) + Professional Summary (bên phải) */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                    {/* Overall Score */}
+                    {(() => {
+                      const score = Number(scoringResult.qualityScore) || 0;
+                      const badgeConfig = score >= 85
+                        ? { label: 'Xuất sắc', bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-800', badge: 'bg-emerald-600' }
+                        : score >= 70
+                        ? { label: 'Tốt', bg: 'bg-teal-50', border: 'border-teal-200', text: 'text-teal-800', badge: 'bg-[#005c55]' }
+                        : score >= 50
+                        ? { label: 'Trung bình khá', bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-800', badge: 'bg-amber-600' }
+                        : { label: 'Cần cải thiện', bg: 'bg-rose-50', border: 'border-rose-200', text: 'text-rose-800', badge: 'bg-rose-600' };
 
-                  {/* Score Breakdown */}
-                  {scoringResult.parsedData && (
-                    <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[16px] text-[#005c55]">analytics</span>
-                        Điểm chi tiết theo mục
-                      </h4>
-                      {[
-                        { key: 'skillMatchScore', label: 'Kỹ năng phù hợp', icon: 'code', weight: '40%' },
-                        { key: 'experienceScore', label: 'Kinh nghiệm thực tế', icon: 'work', weight: '40%' },
-                        { key: 'educationScore', label: 'Học vấn & Chứng chỉ', icon: 'school', weight: '20%' },
-                      ].map(({ key, label, icon, weight }) => {
-                        const val = Number(scoringResult.parsedData[key]) || 0;
-                        const barColor = val >= 80 ? 'bg-emerald-500' : val >= 50 ? 'bg-amber-500' : 'bg-red-500';
-                        return (
-                          <div key={key} className="flex items-center gap-3">
-                            <span className="material-symbols-outlined text-[16px] text-slate-400 shrink-0">{icon}</span>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="text-[11px] font-semibold text-slate-600">{label} <span className="text-slate-400">({weight})</span></span>
-                                <span className="text-[11px] font-bold text-slate-800">{val}/100</span>
-                              </div>
-                              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div className={`h-full ${barColor} rounded-full transition-all duration-500`} style={{ width: `${val}%` }} />
-                              </div>
-                            </div>
+                      return (
+                        <div className={`p-5 rounded-2xl ${badgeConfig.bg} border ${badgeConfig.border} flex items-center gap-4.5 shadow-xs ${summaryText ? 'md:col-span-5' : 'md:col-span-12'}`}>
+                          <div className={`w-18 h-18 rounded-2xl ${badgeConfig.badge} text-white flex flex-col items-center justify-center shrink-0 shadow-md`}>
+                            <span className="text-2xl font-black leading-none">{Math.round(score)}</span>
+                            <span className="text-[10px] font-bold opacity-80 mt-0.5">/100</span>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white ${badgeConfig.badge}`}>
+                                {badgeConfig.label}
+                              </span>
+                              {scoringResult.analyzedAt && (
+                                <span className="text-[10px] text-slate-400 font-medium">
+                                  {new Date(scoringResult.analyzedAt).toLocaleDateString('vi-VN')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                              Đánh giá tự động trên thang điểm 100 dựa trên 8 nhóm tiêu chuẩn tuyển dụng.
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
-                  {/* Summary */}
-                  {scoringResult.parsedData?.summary && (
-                    <div className="p-3.5 rounded-xl bg-[#f0f9ff] border border-[#bae6fd]">
-                      <h4 className="text-xs font-bold text-[#0369a1] mb-1.5 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">summarize</span>
-                        Tổng quan
-                      </h4>
-                      <p className="text-xs text-slate-700 leading-relaxed">{scoringResult.parsedData.summary}</p>
-                    </div>
-                  )}
-
-                  {/* Strengths */}
-                  {scoringResult.parsedData?.strengths?.length > 0 && (
-                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                      <h4 className="text-xs font-bold text-emerald-700 mb-2 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">thumb_up</span>
-                        Điểm mạnh nổi bật
-                      </h4>
-                      <ul className="space-y-1.5">
-                        {scoringResult.parsedData.strengths.map((s, i) => (
-                          <li key={i} className="text-xs text-slate-700 flex items-start gap-2">
-                            <span className="text-emerald-500 mt-0.5 shrink-0">✓</span>
-                            <span>{s}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Gaps / Suggestions */}
-                  {scoringResult.parsedData?.gaps?.length > 0 && (
-                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                      <h4 className="text-xs font-bold text-amber-700 mb-2 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">lightbulb</span>
-                        Gợi ý cải thiện
-                      </h4>
-                      <ul className="space-y-1.5">
-                        {scoringResult.parsedData.gaps.map((g, i) => (
-                          <li key={i} className="text-xs text-slate-700 flex items-start gap-2">
-                            <span className="text-amber-500 mt-0.5 shrink-0">→</span>
-                            <span>{g}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Action link */}
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[10px] text-slate-400">Kết quả mang tính tham khảo</span>
+                    {/* Professional Summary */}
+                    {summaryText && (
+                      <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50 to-teal-50/30 border border-slate-200 shadow-2xs md:col-span-7 flex flex-col justify-center">
+                        <h4 className="text-xs font-bold text-[#005c55] mb-1.5 flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[16px] text-[#005c55]">summarize</span>
+                          Tóm tắt năng lực ứng viên
+                        </h4>
+                        <p className="text-xs text-slate-700 leading-relaxed font-normal">{summaryText}</p>
+                      </div>
+                    )}
                   </div>
+
+                  {/* Row 2: Detailed 8 Criteria Breakdown */}
+                  <div className="space-y-3">
+
+                    {scoringResult.parsedData?.scoring ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {CRITERIA_DEFINITIONS.map(({ key, scoreKey, label, icon, maxScore }) => {
+                          const scoringObj = scoringResult.parsedData.scoring || {};
+                          const item = scoringObj[key] !== undefined ? scoringObj[key] : scoringObj[scoreKey];
+                          const val = typeof item === 'object' && item !== null && 'score' in item
+                            ? item.score
+                            : (typeof item === 'number' ? item : (Number(item) || 0));
+                          const itemMax = (typeof item === 'object' && item !== null && item.maxScore) ? item.maxScore : maxScore;
+                          const percent = Math.min(100, Math.max(0, Math.round((val / itemMax) * 100)));
+                          const barColor = percent >= 80 ? 'bg-emerald-500' : percent >= 50 ? 'bg-amber-500' : 'bg-rose-500';
+                          const reason = typeof item === 'object' && item !== null ? item.reason : null;
+
+                          return (
+                            <div key={key} className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col justify-between hover:bg-slate-50/95 transition-colors">
+                              <div>
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 truncate">
+                                    <span className="material-symbols-outlined text-[16px] text-slate-500 shrink-0">{icon}</span>
+                                    <span className="truncate" title={label}>{label}</span>
+                                  </span>
+                                  <span className="text-xs font-bold text-slate-800 shrink-0">
+                                    {val}/{itemMax}đ
+                                  </span>
+                                </div>
+                                <div className="w-full h-2 bg-slate-200/70 rounded-full overflow-hidden my-1">
+                                  <div className={`h-full ${barColor} rounded-full transition-all duration-700`} style={{ width: `${percent}%` }} />
+                                </div>
+                              </div>
+                              {reason && (
+                                <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed line-clamp-2" title={reason}>
+                                  {reason}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      /* Fallback 3 tiêu chí cũ nếu là bản ghi lịch sử trước đây */
+                      <div className="space-y-2.5">
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Row 3: Strengths & Weaknesses side-by-side */}
+                  {(strengthsList.length > 0 || weaknessesList.length > 0) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Strengths Card */}
+                      <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200/90 flex flex-col">
+                        <h4 className="text-xs font-bold text-emerald-900 mb-3 flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[18px] text-emerald-600">check_circle</span>
+                          <span>Ưu điểm nổi bật ({strengthsList.length})</span>
+                        </h4>
+                        {strengthsList.length > 0 ? (
+                          <ul className="space-y-2.5 flex-1">
+                            {strengthsList.map((item, idx) => (
+                              <li key={idx} className="text-xs text-slate-700 flex items-start gap-2.5 leading-relaxed">
+                                <span className="material-symbols-outlined text-emerald-500 text-[16px] shrink-0 mt-0.5">verified</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-slate-500 italic">Chưa ghi nhận ưu điểm nổi bật cụ thể.</p>
+                        )}
+                      </div>
+
+                      {/* Weaknesses Card */}
+                      <div className="p-4 sm:p-5 rounded-2xl bg-rose-50/70 border border-rose-200/90 flex flex-col">
+                        <h4 className="text-xs font-bold text-rose-900 mb-3 flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[18px] text-rose-600">report_problem</span>
+                          <span>Hạn chế cần lưu ý ({weaknessesList.length})</span>
+                        </h4>
+                        {weaknessesList.length > 0 ? (
+                          <ul className="space-y-2.5 flex-1">
+                            {weaknessesList.map((item, idx) => (
+                              <li key={idx} className="text-xs text-slate-700 flex items-start gap-2.5 leading-relaxed">
+                                <span className="material-symbols-outlined text-rose-500 text-[16px] shrink-0 mt-0.5">error_outline</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-emerald-700 font-medium">Hồ sơ chưa ghi nhận hạn chế đáng kể nào.</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Row 4: Actionable Suggestions */}
+                  {suggestionsList.length > 0 && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/70 border border-amber-200/90">
+                      <h4 className="text-xs font-bold text-amber-900 mb-3 flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[18px] text-amber-600">lightbulb</span>
+                        <span>Đề xuất cải thiện CV từ AI ({suggestionsList.length})</span>
+                      </h4>
+                      <ul className="space-y-2.5">
+                        {suggestionsList.map((item, idx) => (
+                          <li key={idx} className="text-xs text-slate-700 flex items-start gap-2.5 leading-relaxed">
+                            <span className="material-symbols-outlined text-amber-500 text-[16px] shrink-0 mt-0.5">tips_and_updates</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Row 5: Extracted Skills Pills */}
+                  {extractedSkills.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200">
+                      <h4 className="text-xs font-bold text-slate-700 mb-2.5 flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-teal-600">verified</span>
+                        <span>Kỹ năng AI nhận diện được ({extractedSkills.length})</span>
+                      </h4>
+                      <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto">
+                        {extractedSkills.map((sk, idx) => (
+                          <span key={idx} className="px-3 py-1 rounded-lg bg-white border border-teal-200/80 text-teal-900 text-xs font-medium shadow-2xs hover:border-teal-400 transition-colors">
+                            {sk}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
+              <span className="text-[11px] text-slate-400">
+                {scoringResult
+                  ? `Phiên bản thuật toán: ${scoringResult.promptVersion || scoringResult.algorithmVersion || 'v1-python-rule-based'}`
+                  : 'Đánh giá an toàn & bảo mật thông tin'}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setScoringCv(null); setScoringResult(null); setScoringError(''); }}
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
             </div>
           </div>
         </div>
