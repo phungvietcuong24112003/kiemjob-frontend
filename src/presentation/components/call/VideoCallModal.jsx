@@ -184,9 +184,9 @@ function ActiveCallContent({ activeCall, onEndCall, isMediaSupported }) {
 }
 
 export default function VideoCallModal({ activeCall, onEndCall }) {
-  if (!activeCall || !activeCall.token) return null;
-
   const [callError, setCallError] = useState(null);
+
+  if (!activeCall || !activeCall.token) return null;
 
   const isMediaSupported = typeof navigator !== 'undefined' &&
     Boolean(navigator?.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');

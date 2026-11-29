@@ -27,14 +27,18 @@ class WebSocketService {
   getWsUrl() {
     if (typeof window !== 'undefined') {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const isLocalhost =
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
-      // 1. Khi truy cập từ thiết bị khác trong mạng LAN (điện thoại: hostname !== 'localhost' và !== '127.0.0.1')
-      if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-        // Nếu WS_URL có cấu hình chứa localhost, tự động thay localhost bằng IP thực tế của máy chủ
-        if (WS_URL && WS_URL.includes('localhost')) {
-          return WS_URL.replace('localhost', window.location.hostname);
+      // 1. Khi truy cập qua domain thật hoặc thiết bị khác trong mạng LAN
+      if (!isLocalhost) {
+        if (WS_URL && !WS_URL.includes('localhost') && !WS_URL.includes('127.0.0.1')) {
+          if (protocol === 'wss:' && WS_URL.startsWith('ws://')) {
+            return WS_URL.replace(/^ws:\/\//, 'wss://');
+          }
+          return WS_URL;
         }
-        // Kết nối qua Vite proxy /ws cùng origin (giữ nguyên Cookie HttpOnly trên điện thoại)
+        // Mặc định dùng cùng domain/protocol hiện tại (qua CloudFront hoặc Vite proxy /ws)
         return `${protocol}//${window.location.host}/ws`;
       }
 

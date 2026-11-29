@@ -8,9 +8,8 @@ import { featurePackageApi } from '../../../../infrastructure/api';
 export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packages = [], onPromoteSuccess }) {
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [selectedJobId, setSelectedJobId] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('vnpay'); // 'vnpay' | 'momo'
   const [isProcessing, setIsProcessing] = useState(false);
-  const [step, setStep] = useState('select'); // 'select' | 'confirm' | 'success'
+  const [step, setStep] = useState('select'); // 'select' | 'success'
   const [createdOrder, setCreatedOrder] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -84,41 +83,24 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
 
       // 2. Tạo giao dịch thanh toán (ghi nhận pending)
       try {
-        await featurePackageApi.createPayment(order.id, paymentMethod);
+        await featurePackageApi.createPayment(order.id, 'vnpay');
       } catch (payErr) {
         console.warn('Giao dịch thanh toán tự động ghi nhận:', payErr);
       }
 
-      // 3. Nếu chọn VNPAY → lấy URL thanh toán và redirect
-      if (paymentMethod === 'vnpay') {
-        try {
-          const vnpayResult = await featurePackageApi.createVnPayPayment(order.id);
-          const paymentUrl = vnpayResult.paymentUrl || vnpayResult.data?.paymentUrl;
-          if (paymentUrl) {
-            console.log('VNPAY PAYMENT URL:', paymentUrl);
-            window.location.href = paymentUrl;
-            return; // Đang redirect, không tiếp tục
-          } else {
-            setErrorMsg('Không thể tạo liên kết thanh toán VNPAY. Vui lòng thử lại.');
-            setIsProcessing(false);
-            return;
-          }
-        } catch (vnpayErr) {
-          console.error('Lỗi tạo thanh toán VNPAY:', vnpayErr);
-          setErrorMsg('Không thể kết nối cổng thanh toán VNPAY. Vui lòng thử lại sau.');
-          setIsProcessing(false);
-          return;
+      // 3. Lấy URL thanh toán VNPAY và redirect
+      try {
+        const vnpayResult = await featurePackageApi.createVnPayPayment(order.id);
+        const paymentUrl = vnpayResult.paymentUrl || vnpayResult.data?.paymentUrl;
+        if (paymentUrl) {
+          console.log('VNPAY PAYMENT URL:', paymentUrl);
+          window.location.href = paymentUrl;
+          return; // Đang redirect, không tiếp tục
         }
-      }
-
-      // Nếu chọn MoMo hoặc phương thức khác → hiện thông báo thành công (chưa tích hợp)
-      setStep('success');
-      if (typeof onPromoteSuccess === 'function') {
-        onPromoteSuccess({
-          jobId: effectiveJob?.id,
-          plan: selectedPlan,
-          order,
-        });
+        setErrorMsg('Không thể tạo liên kết thanh toán VNPAY. Vui lòng thử lại.');
+      } catch (vnpayErr) {
+        console.error('Lỗi tạo thanh toán VNPAY:', vnpayErr);
+        setErrorMsg('Không thể kết nối cổng thanh toán VNPAY. Vui lòng thử lại sau.');
       }
     } catch (err) {
       console.error('Lỗi đẩy top tin tuyển dụng:', err);
@@ -358,21 +340,16 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
                     <span className="material-symbols-outlined text-[18px] text-[#0f766e]">credit_card</span>
                     <span>Phương Thức Thanh Toán</span>
                   </h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     {/* VNPAY */}
                     <label
-                      onClick={() => setPaymentMethod('vnpay')}
-                      className={`p-3.5 rounded-xl border flex items-center gap-3 cursor-pointer transition-all bg-white ${
-                        paymentMethod === 'vnpay'
-                          ? 'border-[#0f766e] ring-2 ring-[#0f766e]/10 shadow-sm'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
+                      className="p-3.5 rounded-xl border flex items-center gap-3 cursor-pointer transition-all bg-white border-[#0f766e] ring-2 ring-[#0f766e]/10 shadow-sm"
                     >
                       <input
                         type="radio"
                         name="payMethod"
-                        checked={paymentMethod === 'vnpay'}
-                        onChange={() => setPaymentMethod('vnpay')}
+                        checked
+                        readOnly
                         className="text-[#0f766e] focus:ring-[#0f766e]"
                       />
                       <div className="flex items-center gap-2">
@@ -382,33 +359,6 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
                         <div>
                           <div className="text-xs font-bold text-[#131b2e]">Cổng VNPAY / Thẻ ATM & QR Code</div>
                           <div className="text-[11px] text-slate-500">Quét mã VNPAY-QR hoặc thẻ ngân hàng</div>
-                        </div>
-                      </div>
-                    </label>
-
-                    {/* MOMO */}
-                    <label
-                      onClick={() => setPaymentMethod('momo')}
-                      className={`p-3.5 rounded-xl border flex items-center gap-3 cursor-pointer transition-all bg-white ${
-                        paymentMethod === 'momo'
-                          ? 'border-[#0f766e] ring-2 ring-[#0f766e]/10 shadow-sm'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="payMethod"
-                        checked={paymentMethod === 'momo'}
-                        onChange={() => setPaymentMethod('momo')}
-                        className="text-[#0f766e] focus:ring-[#0f766e]"
-                      />
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-pink-50 text-pink-600 font-black text-xs flex items-center justify-center border border-pink-200">
-                          M
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-[#131b2e]">Ví Điện Tử MoMo</div>
-                          <div className="text-[11px] text-slate-500">Thanh toán tức thì qua ứng dụng MoMo</div>
                         </div>
                       </div>
                     </label>

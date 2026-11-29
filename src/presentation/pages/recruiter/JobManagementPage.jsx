@@ -692,7 +692,7 @@ export default function JobManagementPage() {
         )}
       </div>
 
-      {/* Promotion Modal (VNPay / MoMo) */}
+      {/* Promotion Modal (VNPay) */}
       {showBoostModal && loadingPackages && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
           <div className="bg-white rounded-2xl p-8 text-center shadow-xl border border-slate-200 space-y-2">

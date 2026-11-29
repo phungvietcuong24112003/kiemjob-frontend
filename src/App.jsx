@@ -106,8 +106,8 @@ export default function App() {
         <Route path="/payment/result" element={<PaymentResultPage />} />
         <Route path="/payment/success" element={<PaymentResultPage />} />
 
-        {/* Development LiveKit WebRTC Test Route (Giai đoạn 1) */}
-        <Route path="/dev/livekit-test" element={<LiveKitTestPage />} />
+        {/* Development LiveKit WebRTC Test Route (chỉ bật trong môi trường DEV) */}
+        {import.meta.env.DEV && <Route path="/dev/livekit-test" element={<LiveKitTestPage />} />}
 
         {/* Recruiter Onboarding Routes */}
         <Route path="/recruiter/first-company-info" element={<FirstCompanyInfoPage />} />
