@@ -200,7 +200,7 @@ export default function CandidateHeader() {
   const navLinks = [
     { label: 'Việc làm', to: '/jobs', hasDropdown: true },
     { label: 'Công ty hàng đầu', to: '/companies' },
-    { label: 'Cẩm nang nghề nghiệp', to: '/career-guide' },
+    { label: 'Thống kê thị trường', to: '/statistics' },
   ];
 
   const filteredConversations = conversations.filter((c) => {
@@ -1000,7 +1000,7 @@ export default function CandidateHeader() {
             </NavLink>
 
             <NavLink
-              to="/career-guide"
+              to="/statistics"
               onClick={() => setIsMobileMenuOpen(false)}
               className={({ isActive }) =>
                 `px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${isActive
@@ -1009,7 +1009,7 @@ export default function CandidateHeader() {
                 }`
               }
             >
-              Cẩm nang nghề nghiệp
+              Thống kê thị trường
             </NavLink>
           </nav>
 

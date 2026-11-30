@@ -34,17 +34,17 @@ export default function CandidateFooter() {
             <Link to="/jobs" className="text-sm hover:text-[#005c55] transition-colors">Tìm kiếm việc làm</Link>
             <Link to="/jobs?q=frontend" className="text-sm hover:text-[#005c55] transition-colors">Việc làm IT &amp; Tech</Link>
             <Link to="/cvs" className="text-sm hover:text-[#005c55] transition-colors">Quản lý hồ sơ CV (PDF)</Link>
-            <Link to="/career-guide" className="text-sm hover:text-[#005c55] transition-colors">Tính lương Gross sang Net</Link>
-            <Link to="/career-guide" className="text-sm hover:text-[#005c55] transition-colors">Khảo sát mức lương 2026</Link>
+            <Link to="/tools/salary-calculator" className="text-sm hover:text-[#005c55] transition-colors">Tính lương Gross sang Net</Link>
+            <Link to="/statistics" className="text-sm hover:text-[#005c55] transition-colors">Thống kê thị trường 2026</Link>
           </div>
 
           {/* Khám phá & Phát triển */}
           <div className="flex flex-col gap-2.5">
             <span className="text-sm font-bold text-[#131b2e] mb-1 uppercase tracking-wider text-xs">Khám phá &amp; Phát triển</span>
             <Link to="/companies" className="text-sm hover:text-[#005c55] transition-colors">Top 100 Doanh nghiệp</Link>
-            <Link to="/career-guide" className="text-sm hover:text-[#005c55] transition-colors">Cẩm nang sự nghiệp</Link>
-            <Link to="/career-guide" className="text-sm hover:text-[#005c55] transition-colors">Kinh nghiệm phỏng vấn</Link>
-            <Link to="/career-guide" className="text-sm hover:text-[#005c55] transition-colors">Báo cáo thị trường IT</Link>
+            <Link to="/statistics" className="text-sm hover:text-[#005c55] transition-colors">Cung – Cầu theo ngành</Link>
+            <Link to="/statistics" className="text-sm hover:text-[#005c55] transition-colors">Kỹ năng được săn đón</Link>
+            <Link to="/statistics" className="text-sm hover:text-[#005c55] transition-colors">Mặt bằng lương thị trường</Link>
             <Link to="/profile" className="text-sm hover:text-[#005c55] transition-colors">Chứng chỉ kỹ năng ATS</Link>
           </div>
 

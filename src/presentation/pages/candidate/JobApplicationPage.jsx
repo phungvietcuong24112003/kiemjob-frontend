@@ -649,10 +649,10 @@ export default function JobApplicationPage() {
                   Nhà tuyển dụng thường ưu tiên những ứng viên phản hồi email hoặc cuộc gọi trong vòng 24 giờ. Hãy luôn bật thông báo và kiểm tra hộp thư đến thường xuyên!
                 </p>
                 <Link
-                  to="/career-guide"
+                  to="/statistics"
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9cf2e8] hover:underline pt-1"
                 >
-                  <span>Xem hướng dẫn chuẩn bị phỏng vấn</span>
+                  <span>Xem thống kê thị trường việc làm</span>
                   <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
                 </Link>
               </div>

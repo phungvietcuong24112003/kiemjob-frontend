@@ -17,7 +17,8 @@ import CompanyPage from './presentation/pages/candidate/CompanyPage';
 import CvListPage from './presentation/pages/candidate/CvListPage';
 import InformationPage from './presentation/pages/candidate/InformationPage';
 import CompanyInfomationPage from './presentation/pages/candidate/CompanyInfomationPage';
-import CareerGuidePage from './presentation/pages/candidate/CareerGuidePage';
+import MarketStatisticsPage from './presentation/pages/candidate/MarketStatisticsPage';
+import SalaryCalculatorPage from './presentation/pages/candidate/SalaryCalculatorPage';
 import LoginPage from './presentation/pages/candidate/LoginPage';
 import RegisterPage from './presentation/pages/candidate/RegisterPage';
 import ForgotPasswordPage from './presentation/pages/candidate/ForgotPasswordPage';
@@ -37,6 +38,7 @@ import CvSearchPage from './presentation/pages/recruiter/CvSearchPage';
 
 // Admin Pages
 import AdminOverviewPage from './presentation/pages/admin/AdminOverviewPage';
+import AdminStatisticsPage from './presentation/pages/admin/AdminStatisticsPage';
 import AdminLoginPage from './presentation/pages/admin/AdminLoginPage';
 import AccountManagementPage from './presentation/pages/admin/AccountManagementPage';
 import CompanyManagementPage from './presentation/pages/admin/CompanyManagementPage';
@@ -91,7 +93,9 @@ export default function App() {
           <Route path="/my-cv" element={<CvListPage />} />
           <Route path="/create-cv" element={<Navigate to="/cvs" replace />} />
           <Route path="/profile" element={<InformationPage />} />
-          <Route path="/career-guide" element={<CareerGuidePage />} />
+          <Route path="/statistics" element={<MarketStatisticsPage />} />
+          <Route path="/tools/salary-calculator" element={<SalaryCalculatorPage />} />
+          <Route path="/career-guide" element={<Navigate to="/statistics" replace />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/recruiter/login" element={<RecruiterLoginPage />} />
@@ -135,6 +139,7 @@ export default function App() {
         {/* Admin Portal Routes */}
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminOverviewPage />} />
+          <Route path="statistics" element={<AdminStatisticsPage />} />
           <Route path="accounts" element={<AccountManagementPage />} />
           <Route path="companies" element={<CompanyManagementPage />} />
           <Route path="posts" element={<PostJobManagementPage />} />

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { logout } from '../../infrastructure/api';
 import { USER } from '../../config/storageKeys';
@@ -55,6 +55,7 @@ export default function AdminLayout() {
 
   const adminNav = [
     { label: 'Tổng quan hệ thống', to: '/admin', icon: 'dashboard', aliases: [] },
+    { label: 'Thống kê & Báo cáo', to: '/admin/statistics', icon: 'analytics', aliases: [] },
     { label: 'Quản lý Tài khoản', to: '/admin/accounts', icon: 'manage_accounts', aliases: [] },
     { label: 'Quản lý Công ty', to: '/admin/companies', icon: 'apartment', aliases: [] },
     { label: 'Kiểm duyệt Tin đăng', to: '/admin/posts', icon: 'verified', aliases: ['/admin/jobs'] },

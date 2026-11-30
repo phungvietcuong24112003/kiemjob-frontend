@@ -370,10 +370,10 @@ export default function JobSavePage() {
                   Đừng đợi đến hạn chót mới ứng tuyển! Các công ty thường xem và lọc hồ sơ ngay từ những ngày đầu đăng tin. Hãy nộp CV sớm để tăng khả năng tiếp cận nhà tuyển dụng.
                 </p>
                 <Link
-                  to="/career-guide"
+                  to="/statistics"
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9cf2e8] hover:underline pt-1"
                 >
-                  <span>Xem cẩm nang nghề nghiệp</span>
+                  <span>Xem thống kê thị trường việc làm</span>
                   <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
                 </Link>
               </div>
