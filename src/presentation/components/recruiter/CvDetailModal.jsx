@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRecruiterChat } from '../../../application/context/RecruiterChatContext';
 import {
   getCvById,
@@ -99,45 +99,94 @@ export default function CvDetailModal({
   const [matchError, setMatchError] = useState('');
   const [showMatchDetails, setShowMatchDetails] = useState(true);
 
+  const loadedSavedAppIdRef = useRef(null);
+  const loadSavedSeqRef = useRef(0);
+  const onLoadSavedScoreRef = useRef(onLoadSavedScore);
+  onLoadSavedScoreRef.current = onLoadSavedScore;
+
   const [loadingCv, setLoadingCv] = useState(false);
   const [cvError, setCvError] = useState('');
 
-  // Tự động tải kết quả CV-Job Matching đã lưu trong PostgreSQL khi mở modal
+  const hasDetailedAiScore = (data) =>
+    Boolean(
+      data &&
+        (data.skillScore !== undefined ||
+          data.matchedSkills !== undefined ||
+          data.scoredAt !== undefined)
+    );
+
+  // Đồng bộ kết quả chi tiết mới nhất từ props aiScoreData (khi chấm / chấm lại)
   useEffect(() => {
     if (!isOpen || !candidate) return;
-    setMatchError('');
-
-    const appId = candidate.applicationId || candidate.id;
-    if (aiScoreData && aiScoreData.skillScore !== undefined) {
+    if (hasDetailedAiScore(aiScoreData)) {
+      loadSavedSeqRef.current += 1;
       setLocalMatchData(aiScoreData);
+      setLoadingSavedMatch(false);
+      setMatchError('');
+    }
+  }, [isOpen, candidate?.applicationId, candidate?.id, aiScoreData]);
+
+  // Tự động tải kết quả CV-Job Matching đã lưu trong PostgreSQL tối đa 1 lần cho mỗi hồ sơ khi mở modal
+  useEffect(() => {
+    const appId = candidate?.applicationId || candidate?.id;
+    if (!isOpen || !candidate || !appId) {
+      loadedSavedAppIdRef.current = null;
+      loadSavedSeqRef.current += 1;
+      setLocalMatchData(null);
+      setLoadingSavedMatch(false);
+      setMatchError('');
       return;
     }
-    setLocalMatchData(null);
+
+    if (loadedSavedAppIdRef.current !== appId) {
+      loadedSavedAppIdRef.current = null;
+      setLocalMatchData(hasDetailedAiScore(aiScoreData) ? aiScoreData : null);
+      setMatchError('');
+    }
+
+    if (scoringMatch || hasDetailedAiScore(aiScoreData)) {
+      setLoadingSavedMatch(false);
+      return;
+    }
+
+    if (loadedSavedAppIdRef.current === appId) {
+      return;
+    }
 
     const status = (aiScoreData?.status || candidate.aiScoreStatus || '').toUpperCase();
-    if (appId && (status === 'SUCCESS' || status === 'INSUFFICIENT_DATA')) {
-      let cancelled = false;
+    if (status === 'SUCCESS' || status === 'INSUFFICIENT_DATA') {
+      loadedSavedAppIdRef.current = appId;
+      const seq = ++loadSavedSeqRef.current;
       setLoadingSavedMatch(true);
-      const loader = onLoadSavedScore
-        ? onLoadSavedScore(appId)
+
+      const loader = onLoadSavedScoreRef.current
+        ? onLoadSavedScoreRef.current(appId)
         : getSavedAiScore(appId).then((r) => r?.data || r);
+
       Promise.resolve(loader)
         .then((data) => {
-          if (!cancelled && data) setLocalMatchData(data);
+          if (loadSavedSeqRef.current === seq && data) {
+            setLocalMatchData(data);
+          }
         })
         .catch(() => {})
         .finally(() => {
-          if (!cancelled) setLoadingSavedMatch(false);
+          if (loadSavedSeqRef.current === seq) {
+            setLoadingSavedMatch(false);
+          }
         });
-      return () => {
-        cancelled = true;
-      };
+    } else {
+      setLoadingSavedMatch(false);
     }
-  }, [isOpen, candidate?.applicationId, candidate?.id, candidate?.aiScoreStatus, aiScoreData]);
+  }, [isOpen, candidate?.applicationId, candidate?.id, candidate?.aiScoreStatus]);
 
   const handleScoreMatch = async (forceRefresh = false) => {
     const appId = candidate?.applicationId || candidate?.id;
     if (!appId || scoringMatch) return;
+
+    loadSavedSeqRef.current += 1;
+    loadedSavedAppIdRef.current = appId;
+    setLoadingSavedMatch(false);
     setScoringMatch(true);
     setMatchError('');
     try {
@@ -148,6 +197,8 @@ export default function CvDetailModal({
       if (data) {
         setLocalMatchData(data);
         setShowMatchDetails(true);
+      } else {
+        setMatchError('Không thể chấm điểm AI. Vui lòng thử lại.');
       }
     } catch (err) {
       setMatchError(err?.response?.data?.message || err?.message || 'Không thể chấm điểm AI. Vui lòng thử lại.');

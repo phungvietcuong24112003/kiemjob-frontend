@@ -3,13 +3,6 @@ import { searchCvs } from '../../../infrastructure/api/cvSearchApi';
 import { useRecruiterChat } from '../../../application/context/RecruiterChatContext';
 import CvDetailModal from '../../components/recruiter/CvDetailModal';
 
-const SAMPLE_PROMPTS = [
-  'Tôi cần vài người làm về kế toán ở Hà Nội',
-  'Tìm Backend Developer biết Java, Spring Boot, Docker, MySQL và Redis',
-  'Tìm người biết Java hoặc Kotlin, có kinh nghiệm Docker, ưu tiên Kubernetes',
-  'Tìm nhân viên Marketing, ưu tiên biết Facebook Ads',
-];
-
 export default function CvSearchPage() {
   const [queryInput, setQueryInput] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -192,22 +185,6 @@ export default function CvSearchPage() {
             </button>
           </div>
         </form>
-
-        {/* Gợi ý câu tìm kiếm mẫu */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-slate-500 mr-1">Gợi ý:</span>
-          {SAMPLE_PROMPTS.map((sample, idx) => (
-            <button
-              key={idx}
-              type="button"
-              disabled={loading}
-              onClick={() => handleSearch(null, sample)}
-              className="text-[11px] px-2.5 py-1 rounded-md bg-slate-100 hover:bg-[#e6f7f5] text-slate-600 hover:text-[#005c55] border border-slate-200 hover:border-[#005c55]/30 transition-colors cursor-pointer text-left"
-            >
-              {sample}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Yêu cầu vừa gửi */}
