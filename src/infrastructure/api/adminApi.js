@@ -90,6 +90,24 @@ export const getModerationHistory = async (jobId) => {
   return data?.data !== undefined ? data.data : data;
 };
 
+// Khởi chạy chấm điểm AI hàng loạt
+export const startBatchJobModeration = async () => {
+  const data = await apiClient.post('/admin/job-moderations/batch/start');
+  return data?.data !== undefined ? data.data : data;
+};
+
+// Dừng an toàn tiến trình chấm điểm AI hàng loạt
+export const stopBatchJobModeration = async () => {
+  const data = await apiClient.post('/admin/job-moderations/batch/stop');
+  return data?.data !== undefined ? data.data : data;
+};
+
+// Lấy trạng thái tiến trình chấm điểm AI hàng loạt
+export const getBatchJobModerationStatus = async () => {
+  const data = await apiClient.get('/admin/job-moderations/batch/status');
+  return data?.data !== undefined ? data.data : data;
+};
+
 export const adminApi = {
   getAdminStats,
   getAdminAccounts,
@@ -104,6 +122,9 @@ export const adminApi = {
   checkJobModeration,
   getLatestModeration,
   getModerationHistory,
+  startBatchJobModeration,
+  stopBatchJobModeration,
+  getBatchJobModerationStatus,
 };
 
 export default adminApi;

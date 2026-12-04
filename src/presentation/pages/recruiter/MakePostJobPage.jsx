@@ -16,7 +16,6 @@ import {
   getCompanyAddresses,
   getJobAddresses,
   syncJobAddresses,
-  checkJobModeration,
 } from '../../../infrastructure/api';
 import { ROLES } from '../../../domain/constants/roles';
 import RichTextEditor from '../../components/editor/RichTextEditor';
@@ -596,24 +595,9 @@ export default function MakePostJobPage() {
         }
       }
 
-      // Tích hợp AI kiểm duyệt nội dung tin tuyển dụng tự động
+      // Không tự động gọi AI Moderation khi nhà tuyển dụng đăng/sửa tin (Admin sẽ chủ động chấm điểm sau)
       if (submitStatus === 'open' || isEditing) {
-        try {
-          showToast('Đang phân tích kiểm duyệt nội dung bằng AI...');
-          const modRes = await checkJobModeration(targetJobId);
-          const modData = modRes?.data ?? modRes;
-
-          if (modData?.moderationStatus === 'pending_review') {
-            showToast('Tin đã gửi duyệt! AI phát hiện một số nội dung cần Quản trị viên xem xét kỹ trước khi công khai.', 'warning');
-          } else if (modData?.moderationStatus === 'passed') {
-            showToast('Nội dung đã vượt qua kiểm duyệt AI sơ bộ! Tin đang chờ Quản trị viên phê duyệt công khai.', 'success');
-          } else {
-            showToast('Tin tuyển dụng đã được gửi và đang chờ Quản trị viên kiểm duyệt!', 'success');
-          }
-        } catch (aiErr) {
-          console.warn('Lỗi phân tích AI tự động:', aiErr);
-          showToast('Tin tuyển dụng đã gửi và đang chờ Quản trị viên kiểm duyệt!', 'success');
-        }
+        showToast('Tin tuyển dụng đã được gửi và đang chờ Quản trị viên kiểm duyệt!', 'success');
       } else {
         showToast('Lưu bản nháp tin tuyển dụng thành công!');
       }

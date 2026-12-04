@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { adminApi, jobPostApi, jobPostingOrderApi } from '../../../infrastructure/api';
 import RichTextViewer from '../../components/editor/RichTextViewer';
 import { useDialog } from '../../../application/context/DialogContext';
@@ -37,6 +37,16 @@ const ORDERED_LABEL_KEYS = [
   'TOXIC_CONTENT',
   'DISCRIMINATION',
   'SPAM_ADS',
+];
+
+const QUICK_REJECT_REASONS = [
+  'Bài đăng chứa nội dung lừa đảo',
+  'Yêu cầu ứng viên đóng phí hoặc đặt cọc trước',
+  'Dấu hiệu đa cấp hoặc đầu tư bất thường',
+  'Nội dung độc hại, phản cảm hoặc vi phạm quy định',
+  'Nội dung có dấu hiệu phân biệt đối xử',
+  'Tin quảng cáo rác / spam, không tuyển dụng thực tế',
+  'Thông tin tuyển dụng chưa rõ ràng hoặc thiếu chi tiết',
 ];
 
 const getRiskLabels = (mod) => {
@@ -94,14 +104,23 @@ export default function PostJobManagementPage() {
 
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [moderatingJobId, setModeratingJobId] = useState(null);
+  const [batchStatus, setBatchStatus] = useState(null);
+  const [batchActionLoading, setBatchActionLoading] = useState(false);
 
   const showToast = (msg, type = 'success') => {
     setToastMsg({ text: msg, type });
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const fetchJobs = async () => {
-    setLoading(true);
+  const isAiBusy =
+    moderatingJobId !== null ||
+    batchStatus?.status === 'RUNNING' ||
+    batchStatus?.status === 'STOPPING';
+
+  const fetchJobs = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const params = { size: 100 };
       if (statusFilter !== 'all') {
@@ -116,15 +135,92 @@ export default function PostJobManagementPage() {
       setJobs(list);
     } catch (err) {
       console.error('Error fetching jobs:', err);
-      showToast('Không thể tải danh sách tin tuyển dụng', 'error');
+      if (!silent) {
+        showToast('Không thể tải danh sách tin tuyển dụng', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  };
+  }, [statusFilter]);
 
   useEffect(() => {
     fetchJobs();
-  }, [statusFilter]);
+  }, [fetchJobs]);
+
+  const fetchBatchStatus = useCallback(async () => {
+    try {
+      const data = await adminApi.getBatchJobModerationStatus();
+      setBatchStatus(data);
+      return data;
+    } catch (err) {
+      console.warn('Không thể tải trạng thái batch AI:', err);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBatchStatus();
+  }, [fetchBatchStatus]);
+
+  useEffect(() => {
+    const st = batchStatus?.status;
+    if (st !== 'RUNNING' && st !== 'STOPPING') return;
+
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      if (cancelled) return;
+      const next = await fetchBatchStatus();
+      if (cancelled || !next) return;
+
+      if (next.status !== 'RUNNING' && next.status !== 'STOPPING') {
+        await fetchJobs({ silent: true });
+      } else if (next.processed > 0) {
+        fetchJobs({ silent: true });
+      }
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [batchStatus?.status, fetchBatchStatus, fetchJobs]);
+
+  const handleStartBatchAi = async () => {
+    setBatchActionLoading(true);
+    try {
+      const data = await adminApi.startBatchJobModeration();
+      setBatchStatus(data);
+      if (data?.status === 'COMPLETED' && data?.total === 0) {
+        showToast('Không có tin chờ duyệt nào cần chấm điểm AI.');
+      } else {
+        showToast(`Đã bắt đầu chấm điểm AI cho ${data?.total || 0} tin chờ duyệt.`);
+      }
+    } catch (err) {
+      if (err?.response?.status === 409) {
+        await fetchBatchStatus();
+        showToast('Đang có một tiến trình chấm điểm AI khác hoạt động.', 'error');
+      } else {
+        showToast(err?.response?.data?.message || 'Không thể khởi chạy chấm điểm AI hàng loạt', 'error');
+      }
+    } finally {
+      setBatchActionLoading(false);
+    }
+  };
+
+  const handleStopBatchAi = async () => {
+    setBatchActionLoading(true);
+    try {
+      const data = await adminApi.stopBatchJobModeration();
+      setBatchStatus(data);
+      showToast('Đã gửi yêu cầu dừng an toàn. Hệ thống sẽ dừng sau khi hoàn tất tin đang chạy.');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Không thể dừng tiến trình chấm điểm AI', 'error');
+    } finally {
+      setBatchActionLoading(false);
+    }
+  };
 
   const handleOpenJobDetail = async (job) => {
     setSelectedJob(job);
@@ -285,6 +381,7 @@ export default function PostJobManagementPage() {
   };
 
   const handleRunAiCheck = async (jobId) => {
+    if (isAiBusy) return;
     setModeratingJobId(jobId);
     try {
       const res = await adminApi.checkJobModeration(jobId);
@@ -578,6 +675,109 @@ export default function PostJobManagementPage() {
       {/* Main card */}
       {activeMainTab === 'jobs' ? (
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-[#eaedff] shadow-xs space-y-4">
+        {/* Thanh công cụ & tiến độ Chấm điểm AI hàng loạt */}
+        <div className="p-3.5 rounded-xl bg-[#f8f9ff] border border-[#eaedff] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#005c55] text-white flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]">smart_toy</span>
+              </div>
+              <div>
+                <h2 className="text-[13px] font-bold text-[#131b2e]">Chấm điểm kiểm duyệt AI hàng loạt</h2>
+                <p className="text-[11px] text-[#6e7977]">
+                  Xử lý tuần tự từng tin chờ duyệt (PENDING_REVIEW) chưa có kết quả AI hoặc bị lỗi.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {batchStatus?.status === 'RUNNING' || batchStatus?.status === 'STOPPING' ? (
+                <button
+                  type="button"
+                  disabled={batchActionLoading || batchStatus?.status === 'STOPPING'}
+                  onClick={handleStopBatchAi}
+                  className="px-3.5 py-1.5 bg-[#ba1a1a] hover:bg-[#991515] text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">stop_circle</span>
+                  {batchStatus?.status === 'STOPPING' ? 'Đang dừng...' : 'Dừng'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={batchActionLoading}
+                  onClick={handleStartBatchAi}
+                  className="px-3.5 py-1.5 bg-[#005c55] hover:bg-[#004843] text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {batchStatus?.status === 'STOPPED' && (batchStatus?.remaining ?? 0) > 0 ? 'play_arrow' : 'auto_awesome'}
+                  </span>
+                  {batchStatus?.status === 'STOPPED' && (batchStatus?.remaining ?? 0) > 0 ? 'Tiếp tục chấm điểm' : 'Chấm điểm tất cả'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {batchStatus && batchStatus.status !== 'IDLE' && (
+            <div className="pt-2.5 border-t border-[#eaedff] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#6e7977] font-semibold">Trạng thái:</span>
+                  {batchStatus.status === 'RUNNING' && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#e6fbf2] text-[#00513a] inline-flex items-center gap-1 border border-[#a3e9c9]">
+                      <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+                      Đang chạy {batchStatus.currentJobId ? `(Tin #${batchStatus.currentJobId})` : ''}
+                    </span>
+                  )}
+                  {batchStatus.status === 'STOPPING' && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 inline-flex items-center gap-1 border border-amber-200">
+                      <span className="material-symbols-outlined text-[13px] animate-spin">hourglass_top</span>
+                      Đang dừng
+                    </span>
+                  )}
+                  {batchStatus.status === 'STOPPED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-orange-800 inline-flex items-center gap-1 border border-orange-200">
+                      <span className="material-symbols-outlined text-[13px]">pause_circle</span>
+                      Đã dừng
+                    </span>
+                  )}
+                  {batchStatus.status === 'COMPLETED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#97f5cc]/60 text-[#00513a] inline-flex items-center gap-1 border border-[#a3e9c9]">
+                      <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                      Hoàn thành
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-[#3e4947]">
+                  <span>Tổng: <strong className="text-[#131b2e]">{batchStatus.total}</strong></span>
+                  <span>Đã xử lý: <strong className="text-[#131b2e]">{batchStatus.processed}</strong></span>
+                  <span className="text-[#00513a]">Thành công: <strong>{batchStatus.succeeded}</strong></span>
+                  <span className="text-[#ba1a1a]">Lỗi: <strong>{batchStatus.failed}</strong></span>
+                  <span className="text-[#6e7977]">Bỏ qua: <strong>{batchStatus.skipped}</strong></span>
+                  <span className="text-[#005c55]">Còn lại: <strong>{batchStatus.remaining}</strong></span>
+                </div>
+              </div>
+
+              {batchStatus.total > 0 && (
+                <div className="w-full h-2 bg-[#eaedff] rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      batchStatus.status === 'STOPPED' ? 'bg-amber-500' : 'bg-[#005c55]'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.round((batchStatus.processed / batchStatus.total) * 100))}%` }}
+                  />
+                </div>
+              )}
+
+              {batchStatus.stopReason && batchStatus.status === 'STOPPED' && (
+                <p className="text-[11px] text-amber-800 italic">
+                  Lý do dừng: {batchStatus.stopReason}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Filter and search controls */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Status Tabs */}
@@ -697,6 +897,9 @@ export default function PostJobManagementPage() {
                             </span>
                           )}
                         </div>
+                        <div className="mt-1">
+                          {renderAiModerationBadge(job.latestModeration)}
+                        </div>
                       </td>
                       {/* Doanh nghiệp */}
                       <td className="py-3 pr-3 max-w-0 overflow-hidden">
@@ -754,17 +957,33 @@ export default function PostJobManagementPage() {
                           {job.status === 'open' ? 'Công khai' : job.status === 'draft' ? 'Chờ duyệt' : 'Đã đóng'}
                         </span>
                       </td>
-                      {/* Thao tác — chỉ Chi tiết */}
+                      {/* Thao tác — Chấm AI & Chi tiết */}
                       <td className="py-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenJobDetail(job)}
-                          className="px-2.5 py-1 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] font-semibold rounded-lg text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1"
-                          title="Xem chi tiết & duyệt / từ chối tin"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-                          Chi tiết
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          {job.status === 'draft' && (
+                            <button
+                              type="button"
+                              disabled={isAiBusy}
+                              onClick={() => handleRunAiCheck(job.id)}
+                              className="px-2.5 py-1 bg-[#e6fbf2] hover:bg-[#c8f5e3] text-[#005c55] font-semibold rounded-lg text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                              title="Chấm điểm AI cho tin này"
+                            >
+                              <span className={`material-symbols-outlined text-[14px] ${moderatingJobId === job.id ? 'animate-spin' : ''}`}>
+                                {moderatingJobId === job.id ? 'progress_activity' : 'smart_toy'}
+                              </span>
+                              {moderatingJobId === job.id ? 'Đang chấm...' : 'Chấm AI'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenJobDetail(job)}
+                            className="px-2.5 py-1 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] font-semibold rounded-lg text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1"
+                            title="Xem chi tiết & duyệt / từ chối tin"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                            Chi tiết
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1135,7 +1354,7 @@ export default function PostJobManagementPage() {
                     {renderAiModerationBadge(selectedJob.latestModeration)}
                     <button
                       type="button"
-                      disabled={moderatingJobId === selectedJob.id}
+                      disabled={isAiBusy}
                       onClick={() => handleRunAiCheck(selectedJob.id)}
                       className="px-3 py-1.5 bg-white hover:bg-[#eaedff] border border-[#eaedff] text-[#005c55] font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-2xs transition-all disabled:opacity-50 cursor-pointer"
                       title="Gửi nội dung tới AI Service để phân tích lại"
@@ -1161,7 +1380,7 @@ export default function PostJobManagementPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={moderatingJobId === selectedJob.id}
+                          disabled={isAiBusy}
                           onClick={() => handleRunAiCheck(selectedJob.id)}
                           className="px-3 py-1.5 bg-[#005c55] hover:bg-[#004843] text-white font-bold rounded-xl text-xs shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
                         >
@@ -1193,7 +1412,7 @@ export default function PostJobManagementPage() {
                           </p>
                           <button
                             type="button"
-                            disabled={moderatingJobId === selectedJob.id}
+                            disabled={isAiBusy}
                             onClick={() => handleRunAiCheck(selectedJob.id)}
                             className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                           >
@@ -1615,10 +1834,41 @@ export default function PostJobManagementPage() {
               <p className="text-xs text-slate-600 mt-0.5">{rejectModalJob.companyName}</p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-700 block">
                 Lý do từ chối <span className="text-red-500">*</span>:
               </label>
+
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium text-slate-500 block">Chọn nhanh lý do:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REJECT_REASONS.map((reason) => {
+                    const isSelected = rejectReason.includes(reason);
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() =>
+                          setRejectReason((prev) => {
+                            const trimmed = prev.trim();
+                            if (!trimmed) return reason;
+                            if (trimmed.includes(reason)) return prev;
+                            return `${trimmed}; ${reason}`;
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer text-left ${
+                          isSelected
+                            ? 'bg-red-50 text-red-700 border-red-300'
+                            : 'bg-slate-50 hover:bg-red-50/70 text-slate-700 hover:text-red-700 border-slate-200 hover:border-red-200'
+                        }`}
+                      >
+                        + {reason}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <textarea
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
