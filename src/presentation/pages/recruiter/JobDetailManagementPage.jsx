@@ -54,9 +54,7 @@ export default function JobDetailManagementPage() {
   // Hook quản lý chấm điểm AI trong phiên
   const {
     scores: aiScores,
-    batchProgress,
     scoreOne,
-    scoreBatch,
     loadSavedScore,
   } = useAiScores();
 
@@ -93,7 +91,7 @@ export default function JobDetailManagementPage() {
           jobPostApi.getJobCategories(),
           jobPostApi.getJobDetails(id),
           jobPostApi.getJobSkills(id),
-          jobPostApi.getJobApplications(id),
+          jobPostApi.getJobApplications(id, { unpaged: true }),
           jobPostApi.getJobAddresses(id),
           featurePackageApi.getActivePackages(),
         ]);
@@ -126,7 +124,7 @@ export default function JobDetailManagementPage() {
 
       if (appRes.status === 'fulfilled') {
         const aData = unwrap(appRes.value);
-        setApplications(Array.isArray(aData) ? aData : []);
+        setApplications(Array.isArray(aData) ? aData : (aData?.content ?? []));
       }
 
       if (addressesRes.status === 'fulfilled') {
@@ -233,27 +231,6 @@ export default function JobDetailManagementPage() {
       console.error('Lỗi đổi trạng thái hàng loạt:', err);
       showToast(err?.response?.data?.message || 'Không thể cập nhật trạng thái hàng loạt.');
     }
-  };
-
-  // ── Chấm điểm tất cả CV chưa chấm (tối đa 2 request song song phía client) ──
-  const handleBulkScoreAll = () => {
-    if (batchProgress.isRunning) return;
-    const unscoredIds = applications
-      .filter((a) => {
-        const sessionStatus = aiScores[a.id]?.status;
-        if (sessionStatus) {
-          return sessionStatus === 'idle' || sessionStatus === 'failed';
-        }
-        const savedStatus = (a.aiScoreStatus || '').toUpperCase();
-        return !savedStatus || savedStatus === 'FAILED' || savedStatus === 'PENDING' || savedStatus === 'NOT_SCORED';
-      })
-      .map((a) => a.id);
-
-    if (unscoredIds.length === 0) {
-      showToast('Tất cả hồ sơ ứng viên đã có điểm đánh giá.');
-      return;
-    }
-    scoreBatch(unscoredIds);
   };
 
   // ── Mở CV PDF ở tab mới ──
@@ -836,29 +813,6 @@ export default function JobDetailManagementPage() {
                   <p className="text-xs text-[#6e7977] mt-1 pl-5">
                     Hồ sơ nộp trực tuyến, sắp xếp ưu tiên theo điểm AI so với yêu cầu bài đăng.
                   </p>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleBulkScoreAll}
-                    disabled={batchProgress.isRunning}
-                    className="px-4 py-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm transition-all disabled:opacity-60 cursor-pointer"
-                    title="Chấm điểm lần lượt các hồ sơ chưa chấm (tối đa 2 request song song)"
-                  >
-                    <span
-                      className={`material-symbols-outlined text-[17px] ${
-                        batchProgress.isRunning ? 'animate-spin' : ''
-                      }`}
-                    >
-                      {batchProgress.isRunning ? 'sync' : 'auto_awesome'}
-                    </span>
-                    <span>
-                      {batchProgress.isRunning
-                        ? `Đang chấm điểm ${batchProgress.completed}/${batchProgress.total} CV...`
-                        : 'Chấm điểm tất cả CV chưa chấm'}
-                    </span>
-                  </button>
                 </div>
               </div>
 

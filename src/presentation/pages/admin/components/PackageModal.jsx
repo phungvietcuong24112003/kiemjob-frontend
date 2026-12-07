@@ -1,15 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+
+const getInitialFormData = (packageData) => ({
+  name: packageData?.name || '',
+  durationDays: packageData?.durationDays ?? 7,
+  price: packageData?.price ?? 100000,
+  description: packageData?.description || '',
+});
 
 export default function PackageModal({ isOpen, onClose, onSave, packageData, isSubmitting }) {
   const isEdit = Boolean(packageData?.id);
-  const [formData, setFormData] = useState({
-    name: packageData?.name || '',
-    durationDays: packageData?.durationDays || 7,
-    price: packageData?.price || 100000,
-    description: packageData?.description || '',
-  });
+  const [formData, setFormData] = useState(() => getInitialFormData(packageData));
 
   const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData(getInitialFormData(packageData));
+      setErrors({});
+    }
+  }, [isOpen, packageData]);
 
   if (!isOpen) return null;
 

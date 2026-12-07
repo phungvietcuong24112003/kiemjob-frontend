@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LIST,
@@ -600,9 +601,19 @@ export default function ApplicantTable({
                       {showJobColumn && (
                         <td className="py-3.5 px-4">
                           <div className="flex flex-col min-w-0 max-w-xs">
-                            <span className="font-semibold text-slate-800 truncate" title={app.jobTitle}>
-                              {app.jobTitle || 'Tin tuyển dụng'}
-                            </span>
+                            {app.jobPostId ? (
+                              <Link
+                                to={`/recruiter/jobs/${app.jobPostId}`}
+                                className="font-semibold text-slate-800 hover:text-[#005c55] hover:underline truncate transition-colors"
+                                title={app.jobTitle}
+                              >
+                                {app.jobTitle || 'Tin tuyển dụng'}
+                              </Link>
+                            ) : (
+                              <span className="font-semibold text-slate-800 truncate" title={app.jobTitle}>
+                                {app.jobTitle || 'Tin tuyển dụng'}
+                              </span>
+                            )}
                           </div>
                         </td>
                       )}
