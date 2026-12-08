@@ -120,6 +120,9 @@ export default function RegisterPage() {
         // Nếu tài khoản ứng viên đã tồn tại nhưng chưa xác minh OTP -> Gửi lại OTP
         if (errMsg.includes('tồn tại') || errMsg.includes('409') || errMsg.includes('conflict') || errMsg.includes('đã được sử dụng')) {
           res = await resendOtp(cleanEmail);
+          if (res?.message?.toLowerCase().includes('đã được xác minh')) {
+            throw new Error(res.message);
+          }
         } else {
           throw regErr;
         }

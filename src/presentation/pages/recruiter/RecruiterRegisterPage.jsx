@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { registerRecruiter, resendOtp, verifyEmail } from '../../../infrastructure/api';
 import { USER } from '../../../config/storageKeys';
@@ -130,8 +130,14 @@ export default function RecruiterRegisterPage() {
         res = await registerRecruiter({ email: trimmedEmail, password });
       } catch (regErr) {
         const errMsg = (regErr?.message || '').toLowerCase();
+        if (errMsg.includes('ứng viên') || errMsg.includes('candidate')) {
+          throw new Error(regErr.message);
+        }
         if (errMsg.includes('tồn tại') || errMsg.includes('đã được sử dụng') || errMsg.includes('409') || errMsg.includes('conflict')) {
           res = await resendOtp(trimmedEmail);
+          if (res?.message?.toLowerCase().includes('đã được xác minh')) {
+            throw new Error(res.message);
+          }
         } else {
           throw regErr;
         }
