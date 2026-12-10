@@ -629,6 +629,21 @@ export function RecruiterChatProvider({ children }) {
     }
   }, [activeConversationId]);
 
+  const deleteConversation = useCallback(async (conversationId) => {
+    if (!conversationId) return;
+    await conversationApi.deleteConversation(conversationId);
+    setConversations((prev) => prev.filter((c) => String(c.id) !== String(conversationId)));
+    setMessagesByConv((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    if (String(activeConversationId) === String(conversationId)) {
+      setActiveConversationId(null);
+      setIsChatOpen(false);
+    }
+  }, [activeConversationId]);
+
   return (
     <RecruiterChatContext.Provider
       value={{
@@ -651,6 +666,7 @@ export function RecruiterChatProvider({ children }) {
         restoreChat,
         markAllAsRead,
         sendMessage,
+        deleteConversation,
         fetchConversations,
         enableNotifications,
         notificationPermission,

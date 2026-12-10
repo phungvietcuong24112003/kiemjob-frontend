@@ -6,8 +6,9 @@ export default function AccountManagementPage() {
   const [loading, setLoading] = useState(true);
   const [roleFilter, setRoleFilter] = useState('all'); // 'all', 'candidate', 'recruiter', 'admin'
   const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
   const [toastMsg, setToastMsg] = useState(null);
-  const [actionLoadingId, setActionLoadingId] = useState(null);
 
   const showToast = (msg, type = 'success') => {
     setToastMsg({ text: msg, type });
@@ -86,6 +87,14 @@ export default function AccountManagementPage() {
       (acc.role && acc.role.toLowerCase().includes(q))
     );
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [roleFilter, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedAccounts = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="space-y-5">
@@ -174,13 +183,11 @@ export default function AccountManagementPage() {
                   <th className="pb-3 px-2">Vai trò</th>
                   <th className="pb-3 px-2">Ngày tạo</th>
                   <th className="pb-3 px-2">Xác thực</th>
-                  <th className="pb-3 px-2 text-right">Hành động</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f2f3ff]">
-                {filtered.map((acc) => {
+                {paginatedAccounts.map((acc) => {
                   const roleBadge = getRoleBadge(acc.role);
-                  const isActioning = actionLoadingId === acc.id;
                   const isVerified = Boolean(acc.emailVerified ?? acc.isVerified);
                   return (
                     <tr key={acc.id} className="hover:bg-[#f2f3ff]/50 transition-colors">
@@ -207,20 +214,6 @@ export default function AccountManagementPage() {
                           {isVerified ? 'Đã xác minh' : 'Chưa xác minh'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={isActioning}
-                          onClick={() => handleToggleVerify(acc.id, acc.name || acc.email)}
-                          className={`px-2.5 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                            isVerified
-                              ? 'bg-[#ffdad6]/60 text-[#ba1a1a] hover:bg-[#ffdad6]'
-                              : 'bg-[#97f5cc]/40 text-[#00513a] hover:bg-[#97f5cc]'
-                          }`}
-                        >
-                          {isVerified ? 'Hủy xác thực' : 'Kích hoạt xác minh'}
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
@@ -228,6 +221,37 @@ export default function AccountManagementPage() {
             </table>
           )}
         </div>
+
+        {!loading && filtered.length > 0 && (
+          <div className="pt-4 mt-4 border-t border-[#eaedff] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#6e7977]">
+            <span>
+              Hiển thị <strong>{(safePage - 1) * pageSize + 1}</strong> -{' '}
+              <strong>{Math.min(safePage * pageSize, filtered.length)}</strong> trên{' '}
+              <strong>{filtered.length}</strong> tài khoản
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-[#eaedff] bg-white hover:bg-[#f2f3ff] font-semibold text-[#131b2e] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Trước
+              </button>
+              <span className="px-3 py-1.5 font-bold text-[#005c55]">
+                Trang {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-[#eaedff] bg-white hover:bg-[#f2f3ff] font-semibold text-[#131b2e] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Sau
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

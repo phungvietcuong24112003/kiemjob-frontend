@@ -51,8 +51,10 @@ export const getCurrentCvPdf = (cvId) =>
  * @param {number|string} cvId
  * @returns {Promise<{ downloadUrl: string }>}
  */
-export const getCvPdfDownloadUrl = (cvId) =>
-  apiClient.get(`/cvs/${cvId}/pdf/download`);
+export const getCvPdfDownloadUrl = (cvId, attachment = false) =>
+  apiClient.get(`/cvs/${cvId}/pdf/download`, {
+    params: attachment ? { attachment: true } : undefined,
+  });
 
 /**
  * Lấy danh sách tất cả các phiên bản PDF của CV

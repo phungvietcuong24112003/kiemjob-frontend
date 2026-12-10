@@ -107,6 +107,18 @@ export default function PostJobManagementPage() {
   const [batchStatus, setBatchStatus] = useState(null);
   const [batchActionLoading, setBatchActionLoading] = useState(false);
 
+  // Chọn nhiều tin để duyệt / từ chối hàng loạt tuần tự
+  const [selectedJobIds, setSelectedJobIds] = useState([]);
+  const [bulkRejectModalOpen, setBulkRejectModalOpen] = useState(false);
+  const [bulkModerationState, setBulkModerationState] = useState({
+    running: false,
+    action: null, // 'APPROVED' | 'REJECTED'
+    processed: 0,
+    total: 0,
+    succeeded: 0,
+    failed: 0,
+  });
+
   const showToast = (msg, type = 'success') => {
     setToastMsg({ text: msg, type });
     setTimeout(() => setToastMsg(null), 3500);
@@ -316,6 +328,90 @@ export default function PostJobManagementPage() {
     } finally {
       setActionLoadingId(null);
     }
+  };
+
+  const toggleSelectJob = (jobId) => {
+    if (bulkModerationState.running) return;
+    setSelectedJobIds((prev) =>
+      prev.includes(jobId) ? prev.filter((id) => id !== jobId) : [...prev, jobId]
+    );
+  };
+
+  const runSequentialBulkModeration = async (decision, reason = '') => {
+    const targetJobs = jobs.filter((j) => selectedJobIds.includes(j.id));
+    if (targetJobs.length === 0 || bulkModerationState.running) return;
+
+    setBulkModerationState({
+      running: true,
+      action: decision,
+      processed: 0,
+      total: targetJobs.length,
+      succeeded: 0,
+      failed: 0,
+    });
+
+    let succeeded = 0;
+    let failed = 0;
+    for (let i = 0; i < targetJobs.length; i++) {
+      const job = targetJobs[i];
+      try {
+        await jobPostingOrderApi.moderateJobPost(
+          job.id,
+          decision,
+          decision === 'REJECTED' ? reason : undefined
+        );
+        succeeded++;
+      } catch (err) {
+        console.error(`Lỗi xử lý tin #${job.id}:`, err);
+        failed++;
+      }
+      setBulkModerationState({
+        running: true,
+        action: decision,
+        processed: i + 1,
+        total: targetJobs.length,
+        succeeded,
+        failed,
+      });
+    }
+
+    setBulkModerationState((prev) => ({ ...prev, running: false }));
+    setSelectedJobIds([]);
+    await fetchJobs();
+    showToast(
+      `Đã ${decision === 'APPROVED' ? 'duyệt' : 'từ chối'} tuần tự ${succeeded}/${targetJobs.length} tin${
+        failed > 0 ? ` (${failed} tin lỗi)` : ''
+      }.`,
+      failed > 0 && succeeded === 0 ? 'error' : 'success'
+    );
+  };
+
+  const handleBulkApprove = async () => {
+    if (selectedJobIds.length === 0 || bulkModerationState.running) return;
+    const confirmed = await confirm({
+      title: 'Duyệt tin hàng loạt',
+      message: `Hệ thống sẽ duyệt tuần tự từng tin một cho ${selectedJobIds.length} tin đã chọn. Bạn có muốn tiếp tục?`,
+      confirmText: 'Bắt đầu duyệt',
+      cancelText: 'Hủy',
+    });
+    if (!confirmed) return;
+    await runSequentialBulkModeration('APPROVED');
+  };
+
+  const handleOpenBulkReject = () => {
+    if (selectedJobIds.length === 0 || bulkModerationState.running) return;
+    setRejectReason('');
+    setBulkRejectModalOpen(true);
+  };
+
+  const handleConfirmBulkReject = async () => {
+    if (!rejectReason.trim()) {
+      showToast('Vui lòng nhập lý do từ chối cho các tin đã chọn', 'error');
+      return;
+    }
+    const reason = rejectReason.trim();
+    setBulkRejectModalOpen(false);
+    await runSequentialBulkModeration('REJECTED', reason);
   };
 
   const fetchReconciliationOrders = async () => {
@@ -784,7 +880,7 @@ export default function PostJobManagementPage() {
           <div className="flex items-center gap-1.5 p-1 bg-[#f2f3ff] rounded-2xl self-start overflow-x-auto max-w-full">
             {[
               { id: 'all', label: 'Tất cả' },
-              { id: 'draft', label: 'Chờ duyệt / Nháp' },
+              { id: 'draft', label: 'Chờ duyệt' },
               { id: 'open', label: 'Đang công khai' },
               { id: 'closed', label: 'Đã đóng' },
             ].map((tab) => (
@@ -833,6 +929,55 @@ export default function PostJobManagementPage() {
         </div>
 
         {/* Jobs Table */}
+        {(selectedJobIds.length > 0 || bulkModerationState.running) && (
+          <div className="mb-3 px-4 py-3 rounded-xl bg-[#e6fbf2] border border-[#80d5cb] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-[#00513a] font-semibold">
+              <span className="material-symbols-outlined text-[18px]">checklist</span>
+              {bulkModerationState.running ? (
+                <span>
+                  Đang {bulkModerationState.action === 'APPROVED' ? 'duyệt' : 'từ chối'} tuần tự từng tin:{' '}
+                  <strong>
+                    {bulkModerationState.processed}/{bulkModerationState.total}
+                  </strong>{' '}
+                  (Thành công: {bulkModerationState.succeeded}
+                  {bulkModerationState.failed > 0 ? `, Lỗi: ${bulkModerationState.failed}` : ''})
+                </span>
+              ) : (
+                <span>
+                  Đã chọn <strong>{selectedJobIds.length}</strong> tin tuyển dụng
+                </span>
+              )}
+            </div>
+            {!bulkModerationState.running && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBulkApprove}
+                  className="px-3 py-1.5 rounded-lg bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]">check_circle</span>
+                  <span>Duyệt hàng loạt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenBulkReject}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]">cancel</span>
+                  <span>Từ chối hàng loạt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedJobIds([])}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold border border-slate-200 cursor-pointer"
+                >
+                  Bỏ chọn
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           {loading ? (
             <div className="py-16 text-center text-xs text-[#6e7977]">
@@ -849,6 +994,27 @@ export default function PostJobManagementPage() {
             <table className="w-full min-w-[1020px] text-left text-[13px] sm:text-[14px]">
               <thead>
                 <tr className="border-b border-[#eaedff] text-[#6e7977] uppercase tracking-wider font-bold text-[11px]">
+                  <th className="pb-3 w-[3%] text-center">
+                    <input
+                      type="checkbox"
+                      disabled={bulkModerationState.running || paginatedJobs.length === 0}
+                      checked={
+                        paginatedJobs.length > 0 &&
+                        paginatedJobs.every((j) => selectedJobIds.includes(j.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const pageIds = paginatedJobs.map((j) => j.id);
+                          setSelectedJobIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                        } else {
+                          const pageIdSet = new Set(paginatedJobs.map((j) => j.id));
+                          setSelectedJobIds((prev) => prev.filter((id) => !pageIdSet.has(id)));
+                        }
+                      }}
+                      className="w-4 h-4 accent-[#005c55] cursor-pointer rounded"
+                      title="Chọn tất cả tin trên trang này"
+                    />
+                  </th>
                   <th className="pb-3 w-[4%] text-center">STT</th>
                   <th className="pb-3 w-[21%]">Tiêu đề tin tuyển</th>
                   <th className="pb-3 w-[14%]">Doanh nghiệp</th>
@@ -874,6 +1040,16 @@ export default function PostJobManagementPage() {
                           : 'hover:bg-[#f2f3ff]/50'
                       }`}
                     >
+                      {/* Checkbox */}
+                      <td className="py-3 pr-1 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={bulkModerationState.running}
+                          checked={selectedJobIds.includes(job.id)}
+                          onChange={() => toggleSelectJob(job.id)}
+                          className="w-4 h-4 accent-[#005c55] cursor-pointer rounded"
+                        />
+                      </td>
                       {/* STT */}
                       <td className="py-3 pr-2 text-center text-[12px] font-bold text-[#6e7977]">
                         {stt}
@@ -1805,6 +1981,83 @@ export default function PostJobManagementPage() {
                   </>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Từ chối hàng loạt */}
+      {bulkRejectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-red-600 font-bold text-base">
+                <span className="material-symbols-outlined">report</span>
+                <span>Từ chối hàng loạt ({selectedJobIds.length} tin)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkRejectModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-700 block">
+                Lý do từ chối chung <span className="text-red-500">*</span>:
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_REJECT_REASONS.map((reason) => {
+                  const isSelected = rejectReason.includes(reason);
+                  return (
+                    <button
+                      key={reason}
+                      type="button"
+                      onClick={() =>
+                        setRejectReason((prev) => {
+                          const trimmed = prev.trim();
+                          if (!trimmed) return reason;
+                          if (trimmed.includes(reason)) return prev;
+                          return `${trimmed}; ${reason}`;
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer text-left ${
+                        isSelected
+                          ? 'bg-red-50 text-red-700 border-red-300'
+                          : 'bg-slate-50 hover:bg-red-50/70 text-slate-700 hover:text-red-700 border-slate-200 hover:border-red-200'
+                      }`}
+                    >
+                      + {reason}
+                    </button>
+                  );
+                })}
+              </div>
+              <textarea
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Nhập lý do từ chối sẽ áp dụng tuần tự cho các tin đã chọn..."
+                rows={4}
+                className="w-full text-xs p-3 border border-slate-200 rounded-xl focus:border-red-500 focus:ring-1 focus:ring-red-500 outline-none resize-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setBulkRejectModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkReject}
+                className="px-4 py-2 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-xs transition-colors cursor-pointer"
+              >
+                Xác nhận từ chối hàng loạt
+              </button>
             </div>
           </div>
         </div>

@@ -537,8 +537,8 @@ export default function MarketStatisticsPage() {
           </WidgetCard>
         </div>
 
-        {/* Hàng 4: Top Tỉnh/Thành & Top Kỹ năng */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Hàng 4: Top Tỉnh/Thành */}
+        <div className="grid grid-cols-1 gap-4">
           <WidgetCard
             title="Top tỉnh/thành phố nhiều cơ hội việc làm"
             subtitle="Thống kê theo địa điểm làm việc của tin đã duyệt trong kỳ"
@@ -571,43 +571,6 @@ export default function MarketStatisticsPage() {
                   />
                   <Tooltip formatter={(v) => [formatVnNumber(v), 'Số tin']} />
                   <Bar dataKey="jobCount" name="Số tin tuyển dụng" fill="#005c55" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </WidgetCard>
-
-          <WidgetCard
-            title="Top kỹ năng được nhà tuyển dụng săn đón"
-            subtitle="Đã chuẩn hóa và gộp các biến thể tên kỹ năng phổ biến"
-            icon="psychology"
-            loading={skills.loading}
-            error={skills.error}
-            empty={skillList.length === 0}
-            onRetry={() =>
-              runWidget(
-                setSkills,
-                (r) => publicStatsApi.getPublicTopSkills({ ...r, limit: 10 }),
-                appliedRange
-              )
-            }
-          >
-            <div className="w-full h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  layout="vertical"
-                  data={skillList}
-                  margin={{ top: 6, right: 16, left: 10, bottom: 4 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef0ff" />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: '#6e7977' }} allowDecimals={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="skillName"
-                    width={110}
-                    tick={{ fontSize: 11, fill: '#131b2e' }}
-                  />
-                  <Tooltip formatter={(v) => [formatVnNumber(v), 'Số tin yêu cầu']} />
-                  <Bar dataKey="jobCount" name="Số tin yêu cầu" fill="#4f46e5" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

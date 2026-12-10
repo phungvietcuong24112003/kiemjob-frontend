@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { featurePackageApi } from '../../../../infrastructure/api';
 
 /**
- * InvoiceDetailModal - Modal xem chi tiết hóa đơn đơn mua gói nổi bật dành cho Admin
+ * InvoiceDetailModal - Modal xem chi tiết hóa đơn đơn mua gói nổi bật (Admin & Nhà tuyển dụng)
  */
-export default function InvoiceDetailModal({ isOpen, onClose, order }) {
+export default function InvoiceDetailModal({ isOpen, onClose, order, isAdmin = true }) {
   const [payments, setPayments] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -12,8 +12,10 @@ export default function InvoiceDetailModal({ isOpen, onClose, order }) {
   useEffect(() => {
     if (isOpen && order?.id) {
       setLoadingPayments(true);
-      featurePackageApi
-        .getAdminOrderPayments(order.id)
+      const fetchFn = isAdmin
+        ? featurePackageApi.getAdminOrderPayments(order.id)
+        : featurePackageApi.getOrderPayments(order.id);
+      fetchFn
         .then((res) => {
           setPayments(Array.isArray(res) ? res : []);
         })
@@ -27,7 +29,7 @@ export default function InvoiceDetailModal({ isOpen, onClose, order }) {
     } else {
       setPayments([]);
     }
-  }, [isOpen, order?.id]);
+  }, [isOpen, order?.id, isAdmin]);
 
   if (!isOpen || !order) return null;
 
@@ -82,6 +84,110 @@ export default function InvoiceDetailModal({ isOpen, onClose, order }) {
     }
   };
 
+  const escapeHtml = (str) =>
+    String(str ?? '—')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const handleExportPdf = () => {
+    const win = window.open('', '_blank', 'width=900,height=750');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const statusText = isPaid
+      ? 'ĐÃ THANH TOÁN'
+      : order.status === 'pending'
+      ? 'CHỜ THANH TOÁN'
+      : 'THẤT BẠI / ĐÃ HỦY';
+    const amountFormatted = `${Number(order.amount || 0).toLocaleString('vi-VN')} ${order.currency || 'VND'}`;
+    const html = `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Hoa_Don_KiemJob_${order.id}</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #131b2e; margin: 32px; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #005c55; padding-bottom: 16px; margin-bottom: 24px; }
+    .brand { font-size: 24px; font-weight: 800; color: #005c55; }
+    .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .inv-title { text-align: right; }
+    .inv-title h1 { margin: 0; font-size: 20px; color: #131b2e; }
+    .badge { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: ${isPaid ? '#dcfce7' : '#fef3c7'}; color: ${isPaid ? '#166534' : '#92400e'}; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    .box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; font-size: 13px; }
+    .box h3 { margin: 0 0 8px 0; font-size: 11px; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em; }
+    .row { margin: 4px 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+    th, td { border: 1px solid #e2e8f0; padding: 10px 12px; text-align: left; }
+    th { background: #f8fafc; color: #475569; font-size: 11px; text-transform: uppercase; }
+    .total { text-align: right; margin-top: 18px; font-size: 16px; font-weight: 800; color: #005c55; }
+    .footer { margin-top: 40px; border-top: 1px dashed #cbd5e1; padding-top: 12px; font-size: 11px; color: #64748b; text-align: center; }
+    @media print { body { margin: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">KiemJob</div>
+      <div class="sub">Nền tảng tuyển dụng &amp; kết nối nhân sự</div>
+    </div>
+    <div class="inv-title">
+      <h1>HÓA ĐƠN DỊCH VỤ #${escapeHtml(order.id)}</h1>
+      <div class="sub">Ngày tạo: ${escapeHtml(formatDate(order.createdAt))}</div>
+      <div class="badge">${statusText}</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="box">
+      <h3>Thông tin khách hàng</h3>
+      <div class="row"><strong>Doanh nghiệp:</strong> ${escapeHtml(order.companyName || 'Chưa cập nhật')}</div>
+      <div class="row"><strong>Người mua:</strong> ${escapeHtml(order.recruiterName || `Recruiter #${order.recruiterId || ''}`)}</div>
+      <div class="row"><strong>Email:</strong> ${escapeHtml(order.recruiterEmail || '—')}</div>
+    </div>
+    <div class="box">
+      <h3>Thông tin thanh toán</h3>
+      <div class="row"><strong>Cổng thanh toán:</strong> ${escapeHtml((order.paymentProvider || 'VNPAY').toUpperCase())}</div>
+      <div class="row"><strong>Mã giao dịch:</strong> ${escapeHtml(order.providerTxnId || '—')}</div>
+      <div class="row"><strong>Ngày thanh toán:</strong> ${escapeHtml(formatDate(order.paidAt))}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Gói dịch vụ</th>
+        <th>Tin tuyển dụng áp dụng</th>
+        <th>Thời lượng</th>
+        <th style="text-align:right">Thành tiền</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>${escapeHtml(order.planName || 'Gói nổi bật')}</strong></td>
+        <td>${escapeHtml(order.jobTitle || (order.jobId ? `Tin #${order.jobId}` : 'Chưa gắn tin'))}</td>
+        <td>${escapeHtml(order.durationDays ? `${order.durationDays} ngày` : '—')}</td>
+        <td style="text-align:right"><strong>${escapeHtml(amountFormatted)}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="total">Tổng thanh toán: ${escapeHtml(amountFormatted)}</div>
+
+  <div class="footer">
+    Hóa đơn được xuất tự động từ hệ thống KiemJob • Vui lòng chọn "Save as PDF / Lưu dưới dạng PDF" để lưu file.
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
       <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-[#eaedff] overflow-hidden flex flex-col my-auto max-h-[92vh]">
@@ -116,11 +222,13 @@ export default function InvoiceDetailModal({ isOpen, onClose, order }) {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
-              title="In hóa đơn"
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+              type="button"
+              onClick={handleExportPdf}
+              title="Tải PDF / In hóa đơn"
+              className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px]">print</span>
+              <span className="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+              <span className="hidden sm:inline">Tải PDF</span>
             </button>
             <button
               onClick={onClose}
@@ -388,16 +496,26 @@ export default function InvoiceDetailModal({ isOpen, onClose, order }) {
         </div>
 
         {/* Footer Modal */}
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="text-xs text-slate-500">
-            KiemJob Admin Invoicing System © {new Date().getFullYear()}
+            KiemJob Invoicing System © {new Date().getFullYear()}
           </div>
-          <button
-            onClick={onClose}
-            className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition-colors cursor-pointer"
-          >
-            Đóng Cửa Sổ
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              className="px-4 py-2.5 rounded-xl bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              <span>Tải Hóa Đơn PDF</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              Đóng Cửa Sổ
+            </button>
+          </div>
         </div>
       </div>
     </div>

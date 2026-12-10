@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { featurePackageApi } from '../../../infrastructure/api';
+import InvoiceDetailModal from '../admin/components/InvoiceDetailModal';
 
 /**
  * RecruiterOrdersPage - Quản lý đơn hàng mua gói nổi bật & lịch sử giao dịch thanh toán
@@ -14,6 +15,8 @@ export default function RecruiterOrdersPage() {
   const [orderPayments, setOrderPayments] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [payingOrderId, setPayingOrderId] = useState(null);
+  const [invoiceOrder, setInvoiceOrder] = useState(null);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const showToast = (message, type = 'success') => {
@@ -331,6 +334,17 @@ export default function RecruiterOrdersPage() {
                             </button>
                           )}
                           <button
+                            onClick={() => {
+                              setInvoiceOrder(order);
+                              setIsInvoiceOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-[#80d5cb] bg-[#e6f7f5] hover:bg-[#005c55] text-[#005c55] hover:text-white text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                            title="Xem hóa đơn & Tải PDF"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">receipt_long</span>
+                            <span>Hóa đơn</span>
+                          </button>
+                          <button
                             onClick={() => handleViewPayments(order)}
                             className="p-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
                             title="Xem lịch sử giao dịch thanh toán"
@@ -347,6 +361,17 @@ export default function RecruiterOrdersPage() {
           </div>
         )}
       </div>
+
+      {/* Modal Hóa Đơn & Tải PDF */}
+      <InvoiceDetailModal
+        isOpen={isInvoiceOpen}
+        onClose={() => {
+          setIsInvoiceOpen(false);
+          setInvoiceOrder(null);
+        }}
+        order={invoiceOrder}
+        isAdmin={false}
+      />
 
       {/* Modal Lịch Sử Giao Dịch */}
       {selectedOrder && (

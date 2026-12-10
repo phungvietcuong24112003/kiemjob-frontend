@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import jobPostApi from '../../../infrastructure/api/jobPostApi';
 import applicationApi from '../../../infrastructure/api/applicationApi';
 import featurePackageApi from '../../../infrastructure/api/featurePackageApi';
+import { useDialog } from '../../../application/context/DialogContext';
 import EditJobModal from '../../components/recruiter/EditJobModal';
 import PromoteJobModal from './components/PromoteJobModal';
 import { getFeaturedRemainingInfo } from '../../../infrastructure/utils/featuredUtils';
@@ -24,6 +25,8 @@ import {
  */
 export default function JobDetailManagementPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const { confirm } = useDialog();
 
   // State Dữ liệu chính
   const [job, setJob] = useState(null);
@@ -574,28 +577,62 @@ export default function JobDetailManagementPage() {
                     <span>Chỉnh sửa bài đăng</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsPromoteModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">rocket_launch</span>
-                    <span>Đẩy Top Tin Này</span>
-                  </button>
+                  {String(job.moderationStatus || '').toUpperCase() === 'APPROVED' &&
+                    job.status !== 'draft' &&
+                    job.status !== 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsPromoteModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">rocket_launch</span>
+                          <span>Đẩy Top Tin Này</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={toggleJobStatus}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                            job.status === 'open'
+                              ? 'bg-white hover:bg-red-50 text-red-600 border-red-200'
+                              : 'bg-[#97f5cc] text-[#00513a] border-[#7bd8b1] hover:bg-[#7bd8b1]'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[18px]">
+                            {job.status === 'open' ? 'pause_circle' : 'play_circle'}
+                          </span>
+                          <span>{job.status === 'open' ? 'Tạm dừng nhận CV' : 'Kích hoạt lại'}</span>
+                        </button>
+                      </>
+                    )}
 
                   <button
                     type="button"
-                    onClick={toggleJobStatus}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                      job.status === 'open'
-                        ? 'bg-white hover:bg-red-50 text-red-600 border-red-200'
-                        : 'bg-[#97f5cc] text-[#00513a] border-[#7bd8b1] hover:bg-[#7bd8b1]'
-                    }`}
+                    onClick={async () => {
+                      const applicantCount = applications.length;
+                      const confirmed = await confirm({
+                        title: 'Xóa tin tuyển dụng',
+                        message:
+                          applicantCount > 0
+                            ? `Tin tuyển dụng này đang có ${applicantCount} ứng viên nộp CV. Những ứng viên từng nộp ở đây cũng sẽ bị xóa theo, bạn có chắc chắn muốn xóa không?`
+                            : 'Bạn có chắc chắn muốn xóa tin tuyển dụng này không? Thao tác không thể hoàn tác.',
+                        confirmText: 'Xóa tin',
+                        cancelText: 'Hủy bỏ',
+                        variant: 'danger',
+                      });
+                      if (!confirmed) return;
+                      try {
+                        await jobPostApi.deleteJobPost(job.id);
+                        navigate('/recruiter/jobs');
+                      } catch (err) {
+                        showToast(err?.response?.data?.message || err?.message || 'Không thể xóa tin tuyển dụng.');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-all cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[18px]">
-                      {job.status === 'open' ? 'pause_circle' : 'play_circle'}
-                    </span>
-                    <span>{job.status === 'open' ? 'Tạm dừng nhận CV' : 'Kích hoạt lại'}</span>
+                    <span className="material-symbols-outlined text-[18px]">delete</span>
+                    <span>Xóa tin</span>
                   </button>
                 </div>
 

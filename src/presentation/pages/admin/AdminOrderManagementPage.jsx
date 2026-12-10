@@ -150,6 +150,20 @@ export default function AdminOrderManagementPage() {
     });
   }, [orders, searchTerm, statusFilter, planFilter, validityFilter]);
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, planFilter, validityFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = useMemo(
+    () => filteredOrders.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredOrders, safePage]
+  );
+
   // Thống kê nhanh
   const stats = useMemo(() => {
     const totalCount = orders.length;
@@ -424,7 +438,7 @@ export default function AdminOrderManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs font-medium text-[#131b2e]">
-                {filteredOrders.map((ord) => {
+                {paginatedOrders.map((ord) => {
                   const rem = getRemainingInfo(ord);
                   const isPaid = ord.status === 'paid';
                   const isPending = ord.status === 'pending';
@@ -555,6 +569,37 @@ export default function AdminOrderManagementPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && filteredOrders.length > 0 && (
+          <div className="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <span>
+              Hiển thị <strong>{(safePage - 1) * pageSize + 1}</strong> -{' '}
+              <strong>{Math.min(safePage * pageSize, filteredOrders.length)}</strong> trên{' '}
+              <strong>{filteredOrders.length}</strong> hóa đơn
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Trước
+              </button>
+              <span className="px-3 py-1.5 font-bold text-[#005c55]">
+                Trang {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Sau
+              </button>
+            </div>
           </div>
         )}
       </div>

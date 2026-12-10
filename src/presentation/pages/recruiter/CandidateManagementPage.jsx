@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom';
 import { jobPostApi } from '../../../infrastructure/api/jobPostApi';
 import { applicationApi } from '../../../infrastructure/api/applicationApi';
+import { getMyCompanyInterviews } from '../../../infrastructure/api/interviewApi';
 import { useRecruiterChat } from '../../../application/context/RecruiterChatContext';
 import useAiScores from '../../../application/hooks/useAiScores';
 import ApplicantTable from '../../components/recruiter/ApplicantTable';
@@ -22,6 +23,7 @@ export default function CandidateManagementPage() {
   // Modal CV
   const [modalCandidate, setModalCandidate] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [openScheduleOnModal, setOpenScheduleOnModal] = useState(false);
 
   // Hook chấm điểm AI trong phiên
   const { scores: aiScores, scoreOne, loadSavedScore } = useAiScores();
@@ -62,10 +64,31 @@ export default function CandidateManagementPage() {
       if (filterJob !== 'all') {
         params.jobId = Number(filterJob);
       }
-      const res = await applicationApi.getRecruiterApplications(params);
+      const [res, interviewsRes] = await Promise.all([
+        applicationApi.getRecruiterApplications(params),
+        getMyCompanyInterviews().catch(() => []),
+      ]);
       const data = res?.data ?? res;
       const list = Array.isArray(data) ? data : data?.content || [];
-      setApplications(list);
+      const interviewsList = Array.isArray(interviewsRes)
+        ? interviewsRes
+        : interviewsRes?.data || [];
+
+      const interviewMap = {};
+      interviewsList.forEach((iv) => {
+        if (!iv?.applicationId) return;
+        const prev = interviewMap[iv.applicationId];
+        if (!prev || (iv.id && prev.id && iv.id > prev.id)) {
+          interviewMap[iv.applicationId] = iv;
+        }
+      });
+
+      setApplications(
+        list.map((app) => ({
+          ...app,
+          scheduledInterview: interviewMap[app.id] || app.scheduledInterview || null,
+        }))
+      );
     } catch (err) {
       console.error('Lỗi khi tải danh sách hồ sơ ứng viên:', err);
       setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách ứng viên');
@@ -124,7 +147,8 @@ export default function CandidateManagementPage() {
   };
 
   // 6. Mở xem chi tiết CV (Tự động chuyển pending -> viewed ở backend)
-const handleOpenCv = async (app) => {
+const handleOpenCv = async (app, openSchedule = false) => {
+  setOpenScheduleOnModal(Boolean(openSchedule));
   setModalCandidate(app);
   setIsModalOpen(true);
 
@@ -297,7 +321,8 @@ const handleOpenCv = async (app) => {
         applications={applications}
         onChangeStatus={handleChangeStatus}
         onBulkChange={handleBulkChangeStatus}
-        onOpenCv={handleOpenCv}
+        onOpenCv={(app) => handleOpenCv(app, false)}
+        onScheduleInterview={(app) => handleOpenCv(app, true)}
         onRescore={(appId) => scoreOne(appId, true)}
         onLoadSavedScore={loadSavedScore}
         aiScores={aiScores}
@@ -311,6 +336,7 @@ const handleOpenCv = async (app) => {
           isOpen={isModalOpen}
           onClose={() => {
             setIsModalOpen(false);
+            setOpenScheduleOnModal(false);
             setModalCandidate(null);
             if (searchParams.has('applicationId')) {
               const nextParams = new URLSearchParams(searchParams);
@@ -319,14 +345,32 @@ const handleOpenCv = async (app) => {
             }
           }}
           candidate={modalCandidate}
+          initialOpenSchedule={openScheduleOnModal}
           jobTitle={modalCandidate?.jobTitle || modalCandidate?.title}
           aiScoreData={modalCandidate ? aiScores[modalCandidate.id]?.data : null}
           onScoreApplication={scoreOne}
           onLoadSavedScore={loadSavedScore}
-          onUpdateStatus={(appId, newStatus) => {
+          onUpdateStatus={(appId, newStatus, meta) => {
             setApplications((prev) =>
-              prev.map((a) => (a.id === appId ? { ...a, status: newStatus } : a))
+              prev.map((a) =>
+                a.id === appId
+                  ? {
+                      ...a,
+                      status: newStatus,
+                      ...(meta?.scheduledInterview
+                        ? { scheduledInterview: meta.scheduledInterview }
+                        : {}),
+                    }
+                  : a
+              )
             );
+            if (meta?.scheduledInterview) {
+              setModalCandidate((prev) =>
+                prev && prev.id === appId
+                  ? { ...prev, status: newStatus, scheduledInterview: meta.scheduledInterview }
+                  : prev
+              );
+            }
           }}
         />
       )}

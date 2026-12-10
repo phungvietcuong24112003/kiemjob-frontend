@@ -485,7 +485,8 @@ export default function JobCategoryManagementPage() {
                   )}
                 </div>
 
-                {/* ── Thẻ Body: Danh sách chuyên môn (Chips/Tags) & Nút Thêm Chuyên Môn ── */}
+                {/* ── Thẻ Body: Danh sách chuyên môn (đã ẩn theo yêu cầu giao diện) ── */}
+                {false && (
                 <div className="p-4 sm:p-5 pt-3.5 flex-1 flex flex-col justify-start">
                   <div className="flex items-center justify-between mb-2.5">
                     <span className="text-[11px] font-bold text-[#6e7977] uppercase tracking-wider">
@@ -533,6 +534,7 @@ export default function JobCategoryManagementPage() {
                     </p>
                   )}
                 </div>
+                )}
 
                 {/* ── Thẻ Footer: Thống kê số lượng & Nút Sửa / Xóa danh mục ── */}
                 <div className="px-4 sm:px-5 py-3 border-t border-[#eaedff] bg-[#faf8ff] flex items-center justify-between gap-2">

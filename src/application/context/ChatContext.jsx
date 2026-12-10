@@ -634,6 +634,21 @@ export function ChatProvider({ children }) {
     }
   }, [activeConversationId, currentUser]);
 
+  const deleteConversation = useCallback(async (conversationId) => {
+    if (!conversationId) return;
+    await conversationApi.deleteConversation(conversationId);
+    setConversations((prev) => prev.filter((c) => String(c.id) !== String(conversationId)));
+    setMessagesByConv((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    if (String(activeConversationId) === String(conversationId)) {
+      setActiveConversationId(null);
+      setIsChatOpen(false);
+    }
+  }, [activeConversationId]);
+
   return (
     <ChatContext.Provider
       value={{
@@ -656,6 +671,7 @@ export function ChatProvider({ children }) {
         restoreChat,
         markAllAsRead,
         sendMessage,
+        deleteConversation,
         fetchConversations,
         enableNotifications,
         notificationPermission,

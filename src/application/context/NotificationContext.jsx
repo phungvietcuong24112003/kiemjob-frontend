@@ -159,6 +159,20 @@ export function NotificationProvider({ children }) {
     }
   }, []);
 
+  // Xóa toàn bộ thông báo
+  const deleteAllNotifications = useCallback(async () => {
+    if (!notifications.length) return;
+    try {
+      await Promise.allSettled(
+        notifications.map((n) => notificationApi.deleteNotification(n.id))
+      );
+      setNotifications([]);
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('[NotificationContext] Lỗi xóa toàn bộ thông báo:', err);
+    }
+  }, [notifications]);
+
   const value = {
     currentUser,
     notifications,
@@ -171,6 +185,7 @@ export function NotificationProvider({ children }) {
     markAsRead,
     markAllAsRead,
     deleteNotification,
+    deleteAllNotifications,
   };
 
   return (
@@ -194,6 +209,7 @@ export function useNotification() {
       markAsRead: () => {},
       markAllAsRead: () => {},
       deleteNotification: () => {},
+      deleteAllNotifications: () => {},
     };
   }
   return context;

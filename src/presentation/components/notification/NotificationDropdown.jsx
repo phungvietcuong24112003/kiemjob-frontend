@@ -77,6 +77,7 @@ export default function NotificationDropdown({ onClose, userRole }) {
     markAsRead,
     markAllAsRead,
     deleteNotification,
+    deleteAllNotifications,
   } = useNotification();
 
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'UNREAD'
@@ -141,17 +142,30 @@ export default function NotificationDropdown({ onClose, userRole }) {
           )}
         </div>
 
-        {unreadCount > 0 && (
-          <button
-            type="button"
-            onClick={markAllAsRead}
-            className="text-[12px] text-[#005c55] hover:text-[#007952] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-            title="Đánh dấu tất cả là đã đọc"
-          >
-            <span className="material-symbols-outlined text-[16px]">done_all</span>
-            <span>Đã đọc tất cả</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2.5">
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={markAllAsRead}
+              className="text-[12px] text-[#005c55] hover:text-[#007952] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title="Đánh dấu tất cả là đã đọc"
+            >
+              <span className="material-symbols-outlined text-[16px]">done_all</span>
+              <span>Đã đọc tất cả</span>
+            </button>
+          )}
+          {notifications.length > 0 && (
+            <button
+              type="button"
+              onClick={deleteAllNotifications}
+              className="text-[12px] text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title="Xóa toàn bộ thông báo"
+            >
+              <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
+              <span>Xóa tất cả</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter Tabs */}
@@ -222,9 +236,6 @@ export default function NotificationDropdown({ onClose, userRole }) {
                   <div className="flex items-center gap-1.5 mb-0.5">
                     <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600">
                       {badge}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {formatRelativeTime(notif.createdAt)}
                     </span>
                   </div>
 

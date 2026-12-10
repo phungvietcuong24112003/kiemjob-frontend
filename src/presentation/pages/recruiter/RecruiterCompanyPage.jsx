@@ -14,6 +14,12 @@ import {
   getProvinces,
   uploadFile,
 } from '../../../infrastructure/api';
+import {
+  deleteCompanyAddress,
+  getCompanyLinks,
+  addCompanyLink,
+  deleteCompanyLink,
+} from '../../../infrastructure/api/companyApi';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
 import RichTextEditor from '../../components/editor/RichTextEditor';
 import RichTextViewer from '../../components/editor/RichTextViewer';
@@ -45,10 +51,16 @@ export default function RecruiterCompanyPage() {
   });
   const [initialFormData, setInitialFormData] = useState(null);
 
-  // Addresses & Licenses State
+  // Addresses, Links & Licenses State
   const [addresses, setAddresses] = useState([]);
+  const [companyLinks, setCompanyLinks] = useState([]);
   const [licenses, setLicenses] = useState([]);
   const [provinces, setProvinces] = useState([]);
+
+  // New Link Form State
+  const [showAddLink, setShowAddLink] = useState(false);
+  const [newLink, setNewLink] = useState({ type: 'website', link: '' });
+  const [addingLink, setAddingLink] = useState(false);
 
   // Company Images & Workplace Gallery State
   const [companyImages, setCompanyImages] = useState([]);
@@ -146,6 +158,14 @@ export default function RecruiterCompanyPage() {
           } catch (imgErr) {
             console.warn('Chưa có danh sách ảnh công ty:', imgErr);
           }
+
+          // 5. Tải danh sách liên kết công ty
+          try {
+            const linkList = await getCompanyLinks(res.companyId);
+            if (Array.isArray(linkList)) setCompanyLinks(linkList);
+          } catch (linkErr) {
+            console.warn('Chưa có danh sách liên kết công ty:', linkErr);
+          }
         }
       }
     } catch (err) {
@@ -240,6 +260,23 @@ export default function RecruiterCompanyPage() {
   };
 
   // 4. Xử lý Lưu thông tin công ty
+  const hasProfileChanges = () => {
+    if (!initialFormData) return true;
+    const fields = [
+      'fullName',
+      'companyName',
+      'companyType',
+      'logoUrl',
+      'bannerUrl',
+      'companyEmail',
+      'companyPhone',
+      'companyDescription',
+    ];
+    return fields.some(
+      (key) => String(formData[key] ?? '').trim() !== String(initialFormData[key] ?? '').trim()
+    );
+  };
+
   const handleSaveProfile = async (e) => {
     e?.preventDefault();
 
@@ -252,6 +289,23 @@ export default function RecruiterCompanyPage() {
       showToast('Họ tên người đại diện không được để trống!', 'error');
       return;
     }
+
+    if (!hasProfileChanges()) {
+      setShowAddAddress(false);
+      setShowAddLink(false);
+      setIsEditing(false);
+      showToast('Không có thông tin nào thay đổi.');
+      return;
+    }
+
+    const confirmed = await confirm({
+      title: 'Xác nhận cập nhật thông tin công ty',
+      message:
+        'Thay đổi các thông tin sẽ vào trạng thái "Chờ duyệt", bạn có chắc với những thông tin thay đổi này không?',
+      confirmText: 'Xác nhận lưu',
+      cancelText: 'Kiểm tra lại',
+    });
+    if (!confirmed) return;
 
     setSaving(true);
     try {
@@ -267,6 +321,7 @@ export default function RecruiterCompanyPage() {
       };
 
       const res = await saveRecruiterProfile(payload);
+      const nextStatus = res?.status || 'pending';
 
       // Cập nhật lại localStorage để Header & Sidebar đồng bộ
       try {
@@ -290,7 +345,7 @@ export default function RecruiterCompanyPage() {
             email: payload.companyEmail,
             phone: payload.companyPhone,
             description: payload.companyDescription,
-            status: res?.status || formData.status,
+            status: nextStatus,
           },
         };
         localStorage.setItem(USER, JSON.stringify(updatedUser));
@@ -299,7 +354,11 @@ export default function RecruiterCompanyPage() {
         console.warn('Lỗi cập nhật local storage:', storageErr);
       }
 
-      setInitialFormData(formData);
+      const syncedData = { ...formData, status: nextStatus, companyId: res?.companyId || formData.companyId };
+      setFormData(syncedData);
+      setInitialFormData(syncedData);
+      setShowAddAddress(false);
+      setShowAddLink(false);
       setIsEditing(false);
       showToast('Cập nhật thông tin công ty thành công!');
     } catch (err) {
@@ -307,6 +366,80 @@ export default function RecruiterCompanyPage() {
       showToast(err.message || 'Lỗi khi lưu thông tin. Vui lòng thử lại!', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteAddress = async (addressId) => {
+    if (!isEditing) return;
+    if (addresses.length < 2) {
+      showToast('Công ty cần giữ lại ít nhất 1 địa chỉ trụ sở.', 'error');
+      return;
+    }
+    const confirmed = await confirm({
+      title: 'Xóa địa chỉ công ty',
+      message: 'Bạn có chắc chắn muốn xóa địa chỉ này không?',
+      confirmText: 'Xóa địa chỉ',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      await deleteCompanyAddress(formData.companyId, addressId);
+      setAddresses((prev) => prev.filter((a) => a.id !== addressId));
+      showToast('Đã xóa địa chỉ công ty thành công!');
+    } catch (err) {
+      console.error('Lỗi xóa địa chỉ:', err);
+      showToast(err.message || 'Không thể xóa địa chỉ. Vui lòng thử lại!', 'error');
+    }
+  };
+
+  const handleAddLink = async (e) => {
+    e.preventDefault();
+    if (!isEditing) return;
+    if (!formData.companyId) {
+      showToast('Vui lòng lưu thông tin công ty trước khi thêm liên kết!', 'error');
+      return;
+    }
+    const trimmedUrl = newLink.link.trim();
+    if (!trimmedUrl) {
+      showToast('Vui lòng nhập đường dẫn (URL)!', 'error');
+      return;
+    }
+    setAddingLink(true);
+    try {
+      const added = await addCompanyLink(formData.companyId, {
+        type: newLink.type || 'website',
+        link: trimmedUrl,
+      });
+      setCompanyLinks((prev) => [...prev, added]);
+      setNewLink({ type: 'website', link: '' });
+      setShowAddLink(false);
+      showToast('Đã thêm liên kết công ty thành công!');
+    } catch (err) {
+      console.error('Lỗi thêm liên kết:', err);
+      showToast(err.message || 'Không thể thêm liên kết. Vui lòng kiểm tra URL (http/https)!', 'error');
+    } finally {
+      setAddingLink(false);
+    }
+  };
+
+  const handleDeleteLink = async (linkId) => {
+    if (!isEditing) return;
+    const confirmed = await confirm({
+      title: 'Xóa liên kết công ty',
+      message: 'Bạn có chắc chắn muốn xóa liên kết này không?',
+      confirmText: 'Xóa liên kết',
+      cancelText: 'Hủy bỏ',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      await deleteCompanyLink(formData.companyId, linkId);
+      setCompanyLinks((prev) => prev.filter((l) => l.id !== linkId));
+      showToast('Đã xóa liên kết công ty!');
+    } catch (err) {
+      console.error('Lỗi xóa liên kết:', err);
+      showToast(err.message || 'Không thể xóa liên kết. Vui lòng thử lại!', 'error');
     }
   };
 
@@ -554,6 +687,8 @@ export default function RecruiterCompanyPage() {
                 type="button"
                 onClick={() => {
                   if (initialFormData) setFormData(initialFormData);
+                  setShowAddAddress(false);
+                  setShowAddLink(false);
                   setIsEditing(false);
                 }}
                 disabled={saving}
@@ -1001,18 +1136,20 @@ export default function RecruiterCompanyPage() {
                     <span className="material-symbols-outlined text-[18px] text-[#005c55]">location_on</span>
                     <span>Địa chỉ trụ sở & Chi nhánh</span>
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddAddress(!showAddAddress)}
-                    className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add</span>
-                    <span>Thêm địa chỉ</span>
-                  </button>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddAddress(!showAddAddress)}
+                      className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add</span>
+                      <span>Thêm địa chỉ</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Form Add Address */}
-                {showAddAddress && (
+                {isEditing && showAddAddress && (
                   <form
                     onSubmit={handleAddAddress}
                     className="p-4 bg-[#f2f3ff] rounded-2xl border border-[#eaedff] space-y-3"
@@ -1087,22 +1224,151 @@ export default function RecruiterCompanyPage() {
                       return (
                         <div
                           key={addr.id}
-                          className="p-3.5 bg-[#faf8ff] rounded-2xl border border-[#eaedff] flex items-start gap-2.5"
+                          className="p-3.5 bg-[#faf8ff] rounded-2xl border border-[#eaedff] flex items-start justify-between gap-2.5"
                         >
-                          <span className="material-symbols-outlined text-[18px] text-[#005c55] mt-0.5">
-                            pin_drop
-                          </span>
-                          <div>
-                            <span className="text-xs font-bold text-[#131b2e] block">
-                              {prov?.name || `Tỉnh ID #${addr.provinceId}`}
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="material-symbols-outlined text-[18px] text-[#005c55] mt-0.5 shrink-0">
+                              pin_drop
                             </span>
-                            <span className="text-xs text-[#3e4947] mt-0.5 block">
-                              {addr.addressDetail}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold text-[#131b2e] block">
+                                {prov?.name || `Tỉnh ID #${addr.provinceId}`}
+                              </span>
+                              <span className="text-xs text-[#3e4947] mt-0.5 block break-words">
+                                {addr.addressDetail}
+                              </span>
+                            </div>
                           </div>
+                          {isEditing && addresses.length >= 2 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAddress(addr.id)}
+                              className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                              title="Xóa địa chỉ này"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">delete</span>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+
+              {/* Company Links Section */}
+              <div className="space-y-3 pt-4 border-t border-[#f2f3ff]">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#6e7977] flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[18px] text-[#005c55]">link</span>
+                    <span>Liên kết công ty ({companyLinks.length})</span>
+                  </h3>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddLink(!showAddLink)}
+                      className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add_link</span>
+                      <span>Thêm liên kết</span>
+                    </button>
+                  )}
+                </div>
+
+                {isEditing && showAddLink && (
+                  <form
+                    onSubmit={handleAddLink}
+                    className="p-4 bg-[#f2f3ff] rounded-2xl border border-[#eaedff] space-y-3"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-[#131b2e] mb-1">Loại liên kết</label>
+                        <select
+                          value={newLink.type}
+                          onChange={(e) => setNewLink({ ...newLink, type: e.target.value })}
+                          className="w-full px-3 py-2 bg-white rounded-xl border border-[#eaedff] text-xs font-semibold focus:ring-2 focus:ring-[#005c55]/20 focus:outline-none"
+                        >
+                          <option value="website">Website</option>
+                          <option value="facebook">Facebook</option>
+                          <option value="linkedin">LinkedIn</option>
+                          <option value="youtube">YouTube</option>
+                          <option value="other">Khác</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-[#131b2e] mb-1">
+                          Đường dẫn (URL) <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="url"
+                          value={newLink.link}
+                          onChange={(e) => setNewLink({ ...newLink, link: e.target.value })}
+                          placeholder="https://company.com"
+                          className="w-full px-3 py-2 bg-white rounded-xl border border-[#eaedff] text-xs font-semibold focus:ring-2 focus:ring-[#005c55]/20 focus:outline-none"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddLink(false)}
+                        className="px-3 py-1.5 rounded-lg border border-[#eaedff] text-xs font-semibold text-[#3e4947] bg-white hover:bg-[#faf8ff] cursor-pointer"
+                      >
+                        Đóng
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={addingLink}
+                        className="px-4 py-1.5 rounded-lg bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-60"
+                      >
+                        {addingLink ? 'Đang thêm...' : 'Lưu liên kết'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {companyLinks.length === 0 ? (
+                  <div className="p-4 bg-[#faf8ff] rounded-2xl border border-dashed border-[#eaedff] text-center text-xs text-[#6e7977]">
+                    Chưa có liên kết website / mạng xã hội nào của công ty.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {companyLinks.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 bg-[#faf8ff] rounded-2xl border border-[#eaedff] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="material-symbols-outlined text-[18px] text-[#005c55] shrink-0">
+                            public
+                          </span>
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6e7977] block">
+                              {item.type || 'Website'}
+                            </span>
+                            <a
+                              href={item.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-[#005c55] hover:underline truncate block"
+                            >
+                              {item.link}
+                            </a>
+                          </div>
+                        </div>
+                        {isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLink(item.id)}
+                            className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                            title="Xóa liên kết này"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">delete</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1114,23 +1380,29 @@ export default function RecruiterCompanyPage() {
                     <span className="material-symbols-outlined text-[18px] text-[#005c55]">photo_library</span>
                     <span>Hình ảnh môi trường làm việc ({companyImages.length})</span>
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => companyImagesInputRef.current?.click()}
-                    disabled={uploadingCompanyImages}
-                    className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
-                    <span>{uploadingCompanyImages ? 'Đang tải...' : 'Thêm ảnh'}</span>
-                  </button>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => companyImagesInputRef.current?.click()}
+                      disabled={uploadingCompanyImages}
+                      className="text-xs font-bold text-[#005c55] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                      <span>{uploadingCompanyImages ? 'Đang tải...' : 'Thêm ảnh'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {companyImages.length === 0 ? (
                   <div
-                    onClick={() => companyImagesInputRef.current?.click()}
-                    className="p-5 bg-[#faf8ff] rounded-2xl border border-dashed border-[#eaedff] hover:border-[#005c55]/40 text-center text-xs text-[#6e7977] cursor-pointer transition-colors"
+                    onClick={() => isEditing && companyImagesInputRef.current?.click()}
+                    className={`p-5 bg-[#faf8ff] rounded-2xl border border-dashed border-[#eaedff] text-center text-xs text-[#6e7977] transition-colors ${
+                      isEditing ? 'hover:border-[#005c55]/40 cursor-pointer' : ''
+                    }`}
                   >
-                    Chưa có hình ảnh văn phòng / hoạt động công ty. Nhấn vào đây để tải lên.
+                    {isEditing
+                      ? 'Chưa có hình ảnh văn phòng / hoạt động công ty. Nhấn vào đây để tải lên.'
+                      : 'Chưa có hình ảnh văn phòng / hoạt động công ty.'}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1161,14 +1433,16 @@ export default function RecruiterCompanyPage() {
                             >
                               <span className="material-symbols-outlined text-[18px]">zoom_in</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCompanyImage(img.id)}
-                              className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-red-600 flex items-center justify-center shadow cursor-pointer"
-                              title="Xóa ảnh"
-                            >
-                              <span className="material-symbols-outlined text-[18px]">delete</span>
-                            </button>
+                            {isEditing && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCompanyImage(img.id)}
+                                className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-red-600 flex items-center justify-center shadow cursor-pointer"
+                                title="Xóa ảnh"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">delete</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -1198,32 +1472,38 @@ export default function RecruiterCompanyPage() {
                 </p>
 
                 {/* Upload Button */}
-                <button
-                  type="button"
-                  onClick={() => licenseInputRef.current?.click()}
-                  disabled={uploadingLicense}
-                  className="w-full py-2.5 bg-[#005c55] hover:bg-[#007952] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-60"
-                >
-                  {uploadingLicense ? (
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <span className="material-symbols-outlined text-[18px]">add_photo_alternate</span>
-                  )}
-                  <span>{uploadingLicense ? 'Đang tải ảnh lên S3...' : 'Bổ sung ảnh giấy phép'}</span>
-                </button>
+                {isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => licenseInputRef.current?.click()}
+                    disabled={uploadingLicense}
+                    className="w-full py-2.5 bg-[#005c55] hover:bg-[#007952] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {uploadingLicense ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <span className="material-symbols-outlined text-[18px]">add_photo_alternate</span>
+                    )}
+                    <span>{uploadingLicense ? 'Đang tải ảnh lên S3...' : 'Bổ sung ảnh giấy phép'}</span>
+                  </button>
+                )}
 
                 {/* Licenses Image Cards List */}
                 <div className="space-y-3 pt-1">
                   {licenses.length === 0 ? (
                     <div
-                      onClick={() => licenseInputRef.current?.click()}
-                      className="p-6 bg-white rounded-2xl border-2 border-dashed border-[#eaedff] hover:border-[#005c55]/40 text-center text-xs text-[#6e7977] cursor-pointer transition-colors"
+                      onClick={() => isEditing && licenseInputRef.current?.click()}
+                      className={`p-6 bg-white rounded-2xl border-2 border-dashed border-[#eaedff] text-center text-xs text-[#6e7977] transition-colors ${
+                        isEditing ? 'hover:border-[#005c55]/40 cursor-pointer' : ''
+                      }`}
                     >
                       <span className="material-symbols-outlined text-[32px] text-[#bdc9c6] block mb-1">
                         badge
                       </span>
                       <span className="font-semibold block text-[#131b2e]">Chưa có ảnh chụp giấy phép kinh doanh</span>
-                      <span className="text-[11px] text-[#6e7977] mt-0.5 block">Nhấn vào đây để chọn file ảnh giấy phép</span>
+                      {isEditing && (
+                        <span className="text-[11px] text-[#6e7977] mt-0.5 block">Nhấn vào đây để chọn file ảnh giấy phép</span>
+                      )}
                     </div>
                   ) : (
                     licenses.map((lic, idx) => {
@@ -1285,14 +1565,16 @@ export default function RecruiterCompanyPage() {
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLicense(lic.id)}
-                              className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                              title="Xóa giấy phép này"
-                            >
-                              <span className="material-symbols-outlined text-[18px]">delete</span>
-                            </button>
+                            {isEditing && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLicense(lic.id)}
+                                className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                title="Xóa giấy phép này"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">delete</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );

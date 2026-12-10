@@ -230,9 +230,14 @@ export default function JobManagementPage() {
   };
 
   const handleDeleteJob = async (jobId) => {
+    const targetJob = jobs.find((item) => item.id === jobId);
+    const applicantCount = Number(targetJob?.applicants || 0);
     const confirmed = await confirm({
       title: 'Xóa tin tuyển dụng',
-      message: 'Bạn có chắc chắn muốn xóa tin tuyển dụng này không? Thao tác không thể hoàn tác.',
+      message:
+        applicantCount > 0
+          ? `Tin tuyển dụng này đang có ${applicantCount} ứng viên nộp CV. Những ứng viên từng nộp ở đây cũng sẽ bị xóa theo, bạn có chắc chắn muốn xóa không?`
+          : 'Bạn có chắc chắn muốn xóa tin tuyển dụng này không? Thao tác không thể hoàn tác.',
       confirmText: 'Xóa tin',
       cancelText: 'Hủy bỏ',
       variant: 'danger',
@@ -654,36 +659,51 @@ export default function JobManagementPage() {
                     <span>Chi tiết</span>
                   </Link>
 
-                  {companyStatus !== 'deleted' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenBoost(job)}
-                        className="h-8 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1 transition-colors border border-amber-200 cursor-pointer"
-                        title="Nâng cấp gói nổi bật cho tin tuyển dụng"
-                      >
-                        <span className="material-symbols-outlined text-[15px] text-amber-600">rocket_launch</span>
-                        <span className="hidden sm:inline">{Boolean(job.isFeatured ?? job.is_featured) ? 'Gia hạn' : 'Đẩy tin'}</span>
-                      </button>
+                  {companyStatus !== 'deleted' &&
+                    job.moderationStatus === 'APPROVED' &&
+                    job.status !== 'pending' &&
+                    job.status !== 'draft' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBoost(job)}
+                          className="h-8 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1 transition-colors border border-amber-200 cursor-pointer"
+                          title="Nâng cấp gói nổi bật cho tin tuyển dụng"
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-amber-600">rocket_launch</span>
+                          <span className="hidden sm:inline">{Boolean(job.isFeatured ?? job.is_featured) ? 'Gia hạn' : 'Đẩy tin'}</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleJobStatus(job.id)}
-                        className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer ${
-                          job.status === 'closed'
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                        title={job.status === 'closed' ? 'Mở lại tuyển dụng' : 'Tạm dừng tuyển'}
-                      >
-                        <span className="material-symbols-outlined text-[15px]">
-                          {job.status === 'closed' ? 'play_arrow' : 'pause'}
-                        </span>
-                        <span className="hidden sm:inline">
-                          {job.status === 'closed' ? 'Mở lại' : 'Tạm dừng'}
-                        </span>
-                      </button>
-                    </>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleJobStatus(job.id)}
+                          className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer ${
+                            job.status === 'closed'
+                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                          title={job.status === 'closed' ? 'Mở lại tuyển dụng' : 'Tạm dừng tuyển'}
+                        >
+                          <span className="material-symbols-outlined text-[15px]">
+                            {job.status === 'closed' ? 'play_arrow' : 'pause'}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {job.status === 'closed' ? 'Mở lại' : 'Tạm dừng'}
+                          </span>
+                        </button>
+                      </>
+                    )}
+
+                  {companyStatus !== 'deleted' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteJob(job.id)}
+                      className="h-8 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1 transition-colors border border-rose-200 cursor-pointer"
+                      title="Xóa tin tuyển dụng"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">delete</span>
+                      <span className="hidden sm:inline">Xóa</span>
+                    </button>
                   )}
                 </div>
               </div>

@@ -7,11 +7,16 @@ import {
 import {
   getCvPdfDownloadUrl,
 } from '../../../infrastructure/api/cvPdfApi';
+import { downloadFileFromUrl } from '../../../infrastructure/utils/downloadUtils';
 import {
   getCandidateProfileById,
   getCandidateLinksById,
 } from '../../../infrastructure/api/profileApi';
-import { createInterview } from '../../../infrastructure/api/interviewApi';
+import {
+  createInterview,
+  getInterviewsByApplication,
+  updateInterview,
+} from '../../../infrastructure/api/interviewApi';
 import {
   updateApplicationStatus,
   scoreApplication,
@@ -48,12 +53,14 @@ export default function CvDetailModal({
   onScoreApplication,
   onLoadSavedScore,
   onUpdateStatus,
+  initialOpenSchedule = false,
 }) {
   const [internalNote, setInternalNote] = useState('');
   const [toastMsg, setToastMsg] = useState(null);
 
   // Lịch phỏng vấn mini-modal
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [editingInterviewId, setEditingInterviewId] = useState(null);
   const [scheduledAt, setScheduledAt] = useState('');
   const [interviewNote, setInterviewNote] = useState('');
   const [scheduleSubmitting, setScheduleSubmitting] = useState(false);
@@ -376,12 +383,52 @@ export default function CvDetailModal({
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
-  const handleOpenScheduleModal = () => {
+  const formatToDateTimeLocal = (isoStr) => {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const handleOpenScheduleModal = async () => {
+    setScheduleError('');
+    const existing = candidate?.scheduledInterview;
+    if (existing) {
+      setEditingInterviewId(existing.id || null);
+      setScheduledAt(formatToDateTimeLocal(existing.scheduledAt));
+      setInterviewNote(existing.note || '');
+      setIsScheduleModalOpen(true);
+      return;
+    }
+
+    const appId = candidate?.applicationId || candidate?.id;
+    setEditingInterviewId(null);
     setScheduledAt('');
     setInterviewNote('');
-    setScheduleError('');
     setIsScheduleModalOpen(true);
+
+    if (appId) {
+      try {
+        const list = await getInterviewsByApplication(appId);
+        const items = Array.isArray(list) ? list : list?.data || [];
+        if (items.length > 0) {
+          const latest = items[items.length - 1];
+          setEditingInterviewId(latest.id || null);
+          setScheduledAt(formatToDateTimeLocal(latest.scheduledAt));
+          setInterviewNote(latest.note || '');
+        }
+      } catch (err) {
+        console.warn('Không tải được lịch phỏng vấn cũ:', err);
+      }
+    }
   };
+
+  useEffect(() => {
+    if (isOpen && initialOpenSchedule && candidate) {
+      handleOpenScheduleModal();
+    }
+  }, [isOpen, initialOpenSchedule, candidate?.id]);
 
   const handleCloseScheduleModal = () => {
     if (scheduleSubmitting) return;
@@ -417,22 +464,40 @@ export default function CvDetailModal({
 
     try {
       setScheduleSubmitting(true);
-      await createInterview({
+      const payload = {
         applicationId: Number(appId),
         title: 'Phỏng vấn',
         scheduledAt,
         note: interviewNote.trim(),
-      });
+      };
+      const savedRes = editingInterviewId
+        ? await updateInterview(editingInterviewId, payload)
+        : await createInterview(payload);
+      const savedInterview = savedRes?.data ?? savedRes ?? {
+        id: editingInterviewId,
+        applicationId: Number(appId),
+        title: 'Phỏng vấn',
+        scheduledAt,
+        note: interviewNote.trim(),
+      };
 
       setIsScheduleModalOpen(false);
+      setEditingInterviewId(null);
       setScheduledAt('');
       setInterviewNote('');
 
       if (onUpdateStatus) {
-        onUpdateStatus(appId, 'interview', { skipApi: true });
+        onUpdateStatus(appId, 'interview', {
+          skipApi: true,
+          scheduledInterview: savedInterview,
+        });
       }
 
-      showToast('Đã chuyển trạng thái ứng viên sang: Đã qua vòng CV - chờ phỏng vấn');
+      showToast(
+        editingInterviewId
+          ? 'Đã cập nhật lịch phỏng vấn thành công'
+          : 'Đã chuyển trạng thái ứng viên sang: Đã qua vòng CV - chờ phỏng vấn'
+      );
     } catch (err) {
       console.error('Lỗi khi đặt lịch phỏng vấn:', err);
       const serverMsg = err?.data?.message || err?.message || 'Có lỗi xảy ra khi đặt lịch phỏng vấn';
@@ -625,15 +690,24 @@ export default function CvDetailModal({
                             <span className="material-symbols-outlined text-[15px]">open_in_new</span>
                             <span>Mở tab mới</span>
                           </a>
-                          <a
-                            href={pdfDownloadUrl}
-                            download
-                            className="px-2.5 py-1 bg-[#005c55] hover:bg-[#0f766e] text-white rounded-lg font-semibold flex items-center gap-1 text-[11px] transition-colors"
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = cvId ? await getCvPdfDownloadUrl(cvId, true) : null;
+                                const url = res?.downloadUrl || pdfDownloadUrl;
+                                const fileName = `${(candidateProfile.fullname || cvData?.title || 'cv').replace(/\s+/g, '_')}.pdf`;
+                                await downloadFileFromUrl(url, fileName);
+                              } catch {
+                                await downloadFileFromUrl(pdfDownloadUrl, 'cv.pdf');
+                              }
+                            }}
+                            className="px-2.5 py-1 bg-[#005c55] hover:bg-[#0f766e] text-white rounded-lg font-semibold flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
                             title="Tải file PDF về máy"
                           >
                             <span className="material-symbols-outlined text-[15px]">download</span>
                             <span>Tải xuống</span>
-                          </a>
+                          </button>
                         </div>
                       </div>
                       <iframe

@@ -17,17 +17,17 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
 
   const effectiveJob = job || jobs.find((j) => String(j.id) === String(selectedJobId)) || null;
 
-  // Lọc chỉ lấy các gói đang hoạt động và sắp xếp theo GIÁ TĂNG DẦN (RẺ ĐẾN ĐẮT)
+  // Lọc chỉ lấy các gói đang hoạt động và sắp xếp theo SỐ NGÀY TĂNG DẦN
   const sortedPackages = [...packages]
     .filter((p) => p.isActive !== false)
-    .sort((a, b) => Number(a.price) - Number(b.price));
+    .sort((a, b) => Number(a.durationDays || 0) - Number(b.durationDays || 0));
 
-  // Tùy biến màu sắc & huy hiệu theo từng gói (thời hạn hoặc giá)
-  const getPackageStyle = (pkg, index) => {
-    const days = pkg.durationDays;
-    if (days === 1) {
+  // Tùy biến màu sắc & huy hiệu theo từng gói (dựa vào số ngày)
+  const getPackageStyle = (pkg) => {
+    const days = Number(pkg.durationDays || 0);
+    if (days >= 1 && days <= 6) {
       return {
-        badgeText: 'Dùng Thử 24H',
+        badgeText: 'Gói cơ bản',
         badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
         gradientHeader: 'from-emerald-500 to-teal-600',
         borderActive: 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-emerald-500/10',
@@ -35,9 +35,9 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
         icon: 'timer',
       };
     }
-    if (days === 7) {
+    if (days >= 7 && days <= 14) {
       return {
-        badgeText: 'Phổ Biến Nhất',
+        badgeText: 'Phổ biến nhất',
         badgeBg: 'bg-indigo-100 text-indigo-800 border-indigo-200',
         gradientHeader: 'from-indigo-600 to-blue-600',
         borderActive: 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-indigo-500/10',
@@ -45,9 +45,9 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
         icon: 'local_fire_department',
       };
     }
-    if (days === 14) {
+    if (days >= 15 && days <= 30) {
       return {
-        badgeText: 'VIP Hiệu Quả',
+        badgeText: 'Gói nổi bật 1 tháng',
         badgeBg: 'bg-amber-100 text-amber-900 border-amber-300',
         gradientHeader: 'from-amber-500 to-orange-600',
         borderActive: 'border-amber-500 ring-2 ring-amber-500/20 shadow-amber-500/10',
@@ -57,7 +57,7 @@ export default function PromoteJobModal({ isOpen, onClose, job, jobs = [], packa
     }
     // Gói tùy chỉnh khác
     return {
-      badgeText: `Gói ${days} Ngày`,
+      badgeText: `Gói ${days} ngày`,
       badgeBg: 'bg-teal-100 text-teal-800 border-teal-200',
       gradientHeader: 'from-teal-600 to-cyan-700',
       borderActive: 'border-teal-500 ring-2 ring-teal-500/20',

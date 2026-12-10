@@ -875,6 +875,10 @@ export default function JobDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!hasAuthCookie()) {
+                        showToast('Vui lòng đăng nhập để ứng tuyển vị trí này.');
+                        return;
+                      }
                       if (isLoadingCvs) return;
                       setIsApplyModalOpen(true);
                       loadCandidateCvs();

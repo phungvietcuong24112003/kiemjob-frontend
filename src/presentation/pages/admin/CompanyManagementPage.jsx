@@ -198,11 +198,7 @@ export default function CompanyManagementPage() {
       setActionLoading(true);
       await deleteCompany(companyId);
       showToast(`Đã xóa doanh nghiệp "${companyName}" và đóng toàn bộ tin tuyển dụng liên quan.`);
-      setCompanies((prev) =>
-        statusFilter === 'all'
-          ? prev.map((c) => (c.id === companyId ? { ...c, status: 'deleted' } : c))
-          : prev.filter((c) => c.id !== companyId)
-      );
+      setCompanies((prev) => prev.filter((c) => c.id !== companyId));
       if (selectedCompany && selectedCompany.id === companyId) {
         setSelectedCompany(null);
       }

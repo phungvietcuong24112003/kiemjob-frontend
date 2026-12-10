@@ -25,11 +25,29 @@ export const interviewApi = {
     if (!applicationId) return [];
     return await apiClient.get(`/interviews/application/${applicationId}`);
   },
+
+  /**
+   * Lấy tất cả lịch phỏng vấn của công ty recruiter
+   * Backend: GET /api/interviews/my-interviews
+   */
+  async getMyCompanyInterviews() {
+    return await apiClient.get('/interviews/my-interviews');
+  },
+
+  /**
+   * Cập nhật lịch phỏng vấn
+   * Backend: PUT /api/interviews/{id}
+   */
+  async updateInterview(id, data) {
+    return await apiClient.put(`/interviews/${id}`, data);
+  },
 };
 
 export const {
   createInterview,
   getInterviewsByApplication,
+  getMyCompanyInterviews,
+  updateInterview,
 } = interviewApi;
 
 export default interviewApi;

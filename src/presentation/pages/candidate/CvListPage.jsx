@@ -14,6 +14,7 @@ import {
   getCvAnalyses,
 } from '../../../infrastructure/api';
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
+import { downloadFileFromUrl } from '../../../infrastructure/utils/downloadUtils';
 
 /**
  * Format bytes into human readable format (KB, MB)
@@ -48,14 +49,14 @@ function formatDate(dateStr) {
  * 8 nhóm tiêu chí chấm điểm chất lượng CV (Thang 100 điểm)
  */
 const CRITERIA_DEFINITIONS = [
-  { key: 'personalInfo', scoreKey: 'personalInfoScore', label: 'Thông tin cá nhân & liên hệ', icon: 'contact_page', maxScore: 10 },
-  { key: 'introduction', scoreKey: 'objectiveScore', label: 'Mục tiêu nghề nghiệp / Giới thiệu', icon: 'flag', maxScore: 10 },
-  { key: 'skills', scoreKey: 'skillScore', label: 'Kỹ năng chuyên môn', icon: 'psychology', maxScore: 20 },
-  { key: 'experience', scoreKey: 'experienceScore', label: 'Kinh nghiệm làm việc', icon: 'work', maxScore: 20 },
-  { key: 'projects', scoreKey: 'projectScore', label: 'Dự án thực tế & Định lượng', icon: 'terminal', maxScore: 20 },
-  { key: 'education', scoreKey: 'educationScore', label: 'Học vấn & Trình độ', icon: 'school', maxScore: 10 },
-  { key: 'certificates', scoreKey: 'certificateScore', label: 'Chứng chỉ & Ngoại ngữ', icon: 'military_tech', maxScore: 5 },
-  { key: 'format', scoreKey: 'formatScore', label: 'Cấu trúc & Trình bày', icon: 'format_align_left', maxScore: 5 },
+  { key: 'personalInfo', scoreKey: 'personalInfoScore', label: 'Thông tin cá nhân & liên hệ', desc: 'Họ tên, email, SĐT, liên kết hồ sơ đầy đủ và rõ ràng.', icon: 'contact_page', maxScore: 10 },
+  { key: 'introduction', scoreKey: 'objectiveScore', label: 'Mục tiêu nghề nghiệp / Giới thiệu', desc: 'Định hướng vị trí ứng tuyển và tóm tắt giá trị bản thân.', icon: 'flag', maxScore: 10 },
+  { key: 'skills', scoreKey: 'skillScore', label: 'Kỹ năng chuyên môn', desc: 'Các kỹ năng kỹ thuật/chuyên ngành phù hợp với vị trí.', icon: 'psychology', maxScore: 20 },
+  { key: 'experience', scoreKey: 'experienceScore', label: 'Kinh nghiệm làm việc', desc: 'Quá trình công tác, vai trò đảm nhiệm và thành tích đạt được.', icon: 'work', maxScore: 20 },
+  { key: 'projects', scoreKey: 'projectScore', label: 'Dự án thực tế & Định lượng', desc: 'Mô tả sản phẩm/dự án và số liệu kết quả cụ thể.', icon: 'terminal', maxScore: 20 },
+  { key: 'education', scoreKey: 'educationScore', label: 'Học vấn & Trình độ', desc: 'Trường đào tạo, chuyên ngành, bằng cấp hoặc GPA.', icon: 'school', maxScore: 10 },
+  { key: 'certificates', scoreKey: 'certificateScore', label: 'Chứng chỉ & Ngoại ngữ', desc: 'Chứng chỉ chuyên môn, chứng chỉ tiếng Anh/ngoại ngữ.', icon: 'military_tech', maxScore: 5 },
+  { key: 'format', scoreKey: 'formatScore', label: 'Cấu trúc & Trình bày', desc: 'Bố cục mạch lạc, độ dài hợp lý, không lỗi trình bày.', icon: 'format_align_left', maxScore: 5 },
 ];
 
 export default function CvListPage() {
@@ -578,6 +579,22 @@ export default function CvListPage() {
     const newTab = window.open(downloadUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const handleDownloadPdf = async (cv, pdfInfo) => {
+    try {
+      const res = await getCvPdfDownloadUrl(cv.id, true);
+      const url = res?.downloadUrl || cvPdfMap[cv.id]?.downloadUrl;
+      if (!url) {
+        showToast('Không lấy được link tải file PDF.', 'error');
+        return;
+      }
+      const fileName = pdfInfo?.fileName || `${cv.title || 'cv'}.pdf`;
+      await downloadFileFromUrl(url, fileName);
+    } catch (err) {
+      console.error('Lỗi tải PDF:', err);
+      showToast('Không thể tải file PDF về máy.', 'error');
+    }
+  };
+
   // 9. AI Scoring handlers
   const handleOpenScoring = async (cv) => {
     setScoringCv(cv);
@@ -1079,18 +1096,16 @@ export default function CvListPage() {
 
                                 {/* Download PDF */}
                                 {pdfData?.downloadUrl && (
-                                  <a
-                                    href={pdfData.downloadUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={pdfInfo?.fileName || `${cv.title}.pdf`}
-                                    className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#f2f3ff] text-[#005c55] border border-[#eaedff] text-xs font-bold flex items-center gap-1.5 transition-all"
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadPdf(cv, pdfInfo)}
+                                    className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#f2f3ff] text-[#005c55] border border-[#eaedff] text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
                                     title="Tải file PDF về máy"
                                   >
                                     <span className="material-symbols-outlined text-[16px]">
                                       download
                                     </span>
-                                  </a>
+                                  </button>
                                 )}
 
                                 {/* Upload new version */}
@@ -1681,52 +1696,109 @@ export default function CvListPage() {
                   </div>
 
                   {/* Row 2: Detailed 8 Criteria Breakdown */}
-                  <div className="space-y-3">
+                  {(() => {
+                    const scoringObj = scoringResult.parsedData?.scoring || null;
+                    const criteriaRows = CRITERIA_DEFINITIONS.map(({ key, scoreKey, label, desc, icon, maxScore }) => {
+                      const item = scoringObj
+                        ? scoringObj[key] !== undefined
+                          ? scoringObj[key]
+                          : scoringObj[scoreKey]
+                        : null;
+                      const val =
+                        item == null
+                          ? null
+                          : typeof item === 'object' && 'score' in item
+                          ? Number(item.score) || 0
+                          : Number(item) || 0;
+                      const itemMax =
+                        typeof item === 'object' && item !== null && item.maxScore ? item.maxScore : maxScore;
+                      const percent =
+                        val === null ? null : Math.min(100, Math.max(0, Math.round((val / itemMax) * 100)));
+                      const reason = typeof item === 'object' && item !== null ? item.reason : null;
+                      return { key, label, desc, icon, val, itemMax, percent, reason };
+                    });
 
-                    {scoringResult.parsedData?.scoring ? (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {CRITERIA_DEFINITIONS.map(({ key, scoreKey, label, icon, maxScore }) => {
-                          const scoringObj = scoringResult.parsedData.scoring || {};
-                          const item = scoringObj[key] !== undefined ? scoringObj[key] : scoringObj[scoreKey];
-                          const val = typeof item === 'object' && item !== null && 'score' in item
-                            ? item.score
-                            : (typeof item === 'number' ? item : (Number(item) || 0));
-                          const itemMax = (typeof item === 'object' && item !== null && item.maxScore) ? item.maxScore : maxScore;
-                          const percent = Math.min(100, Math.max(0, Math.round((val / itemMax) * 100)));
-                          const barColor = percent >= 80 ? 'bg-emerald-500' : percent >= 50 ? 'bg-amber-500' : 'bg-rose-500';
-                          const reason = typeof item === 'object' && item !== null ? item.reason : null;
+                    const scoredRows = criteriaRows.filter((r) => r.val !== null);
+                    const totalRaw = scoredRows.reduce((s, r) => s + r.val, 0);
+                    const avgCriteriaScore =
+                      scoredRows.length > 0 ? (totalRaw / scoredRows.length).toFixed(1) : null;
+                    const avgPercent =
+                      scoredRows.length > 0
+                        ? Math.round(scoredRows.reduce((s, r) => s + (r.percent || 0), 0) / scoredRows.length)
+                        : null;
 
-                          return (
-                            <div key={key} className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col justify-between hover:bg-slate-50/95 transition-colors">
-                              <div>
-                                <div className="flex items-center justify-between gap-2 mb-1.5">
-                                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 truncate">
-                                    <span className="material-symbols-outlined text-[16px] text-slate-500 shrink-0">{icon}</span>
-                                    <span className="truncate" title={label}>{label}</span>
-                                  </span>
-                                  <span className="text-xs font-bold text-slate-800 shrink-0">
-                                    {val}/{itemMax}đ
-                                  </span>
-                                </div>
-                                <div className="w-full h-2 bg-slate-200/70 rounded-full overflow-hidden my-1">
-                                  <div className={`h-full ${barColor} rounded-full transition-all duration-700`} style={{ width: `${percent}%` }} />
-                                </div>
-                              </div>
-                              {reason && (
-                                <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed line-clamp-2" title={reason}>
-                                  {reason}
-                                </p>
-                              )}
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                          <div>
+                            <h4 className="text-xs sm:text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
+                              <span className="material-symbols-outlined text-[18px] text-[#005c55]">fact_check</span>
+                              <span>Chi tiết 8 tiêu chí chấm điểm CV (Tổng 100 điểm)</span>
+                            </h4>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Điểm tổng được tổng hợp từ 8 tiêu chí bên dưới.
+                            </p>
+                          </div>
+                          {avgCriteriaScore !== null && (
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="px-2.5 py-1 rounded-lg bg-[#e6f7f5] text-[#005c55] font-bold border border-[#80d5cb]/60">
+                                Trung bình mỗi tiêu chí: {avgCriteriaScore}đ ({avgPercent}%)
+                              </span>
                             </div>
-                          );
-                        })}
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {criteriaRows.map(({ key, label, desc, icon, val, itemMax, percent, reason }) => {
+                            const barColor =
+                              percent === null
+                                ? 'bg-slate-300'
+                                : percent >= 80
+                                ? 'bg-emerald-500'
+                                : percent >= 50
+                                ? 'bg-amber-500'
+                                : 'bg-rose-500';
+                            return (
+                              <div
+                                key={key}
+                                className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col justify-between hover:bg-slate-50/95 transition-colors"
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                                      <span className="material-symbols-outlined text-[16px] text-[#005c55] shrink-0">
+                                        {icon}
+                                      </span>
+                                      <span className="truncate" title={label}>
+                                        {label}
+                                      </span>
+                                    </span>
+                                    <span className="text-xs font-extrabold text-[#005c55] shrink-0">
+                                      {val !== null ? `${val}/${itemMax}đ (${percent}%)` : `Tối đa ${itemMax}đ`}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mb-1.5">{desc}</p>
+                                  {percent !== null && (
+                                    <div className="w-full h-2 bg-slate-200/70 rounded-full overflow-hidden my-1">
+                                      <div
+                                        className={`h-full ${barColor} rounded-full transition-all duration-700`}
+                                        style={{ width: `${percent}%` }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                                {reason && (
+                                  <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed" title={reason}>
+                                    {reason}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    ) : (
-                      /* Fallback 3 tiêu chí cũ nếu là bản ghi lịch sử trước đây */
-                      <div className="space-y-2.5">
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })()}
 
                   {/* Row 3: Strengths & Weaknesses side-by-side */}
                   {(strengthsList.length > 0 || weaknessesList.length > 0) && (

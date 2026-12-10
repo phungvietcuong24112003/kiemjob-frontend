@@ -58,28 +58,24 @@ export default function FeaturePackageManagementPage() {
     loadData();
   }, []);
 
-  // Filtered packages
+  // Filtered & sorted packages (sắp xếp theo số ngày tăng dần)
   const filteredPackages = useMemo(() => {
-    return packages.filter((pkg) => {
-      // Keyword search
-      const q = searchTerm.trim().toLowerCase();
-      const matchName = pkg.name?.toLowerCase().includes(q);
-      const matchDesc = pkg.description?.toLowerCase().includes(q);
-      if (q && !matchName && !matchDesc) return false;
+    return packages
+      .filter((pkg) => {
+        // Keyword search
+        const q = searchTerm.trim().toLowerCase();
+        const matchName = pkg.name?.toLowerCase().includes(q);
+        const matchDesc = pkg.description?.toLowerCase().includes(q);
+        if (q && !matchName && !matchDesc) return false;
 
-      // Duration filter
-      if (durationFilter === '1' && pkg.durationDays !== 1) return false;
-      if (durationFilter === '7' && pkg.durationDays !== 7) return false;
-      if (durationFilter === '14' && pkg.durationDays !== 14) return false;
-      if (durationFilter === 'other' && [1, 7, 14].includes(pkg.durationDays)) return false;
+        // Status filter
+        if (statusFilter === 'active' && !pkg.isActive) return false;
+        if (statusFilter === 'inactive' && pkg.isActive) return false;
 
-      // Status filter
-      if (statusFilter === 'active' && !pkg.isActive) return false;
-      if (statusFilter === 'inactive' && pkg.isActive) return false;
-
-      return true;
-    });
-  }, [packages, searchTerm, durationFilter, statusFilter]);
+        return true;
+      })
+      .sort((a, b) => Number(a.durationDays || 0) - Number(b.durationDays || 0));
+  }, [packages, searchTerm, statusFilter]);
 
   // KPI stats
   const stats = useMemo(() => {
@@ -210,9 +206,10 @@ export default function FeaturePackageManagementPage() {
 
   // Package Card Color Config based on duration
   const getPackageStyle = (days) => {
-    if (days === 1) {
+    const d = Number(days || 0);
+    if (d >= 1 && d <= 6) {
       return {
-        badgeText: 'Dùng Thử 24H',
+        badgeText: 'Gói cơ bản',
         badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
         gradientHeader: 'from-emerald-500 to-teal-600',
         borderFocus: 'hover:border-emerald-500',
@@ -220,9 +217,9 @@ export default function FeaturePackageManagementPage() {
         tagColor: 'text-emerald-700 bg-emerald-50',
       };
     }
-    if (days === 7) {
+    if (d >= 7 && d <= 14) {
       return {
-        badgeText: 'Phổ Biến Nhất',
+        badgeText: 'Phổ biến nhất',
         badgeBg: 'bg-indigo-100 text-indigo-800 border-indigo-200',
         gradientHeader: 'from-indigo-600 to-blue-600',
         borderFocus: 'hover:border-indigo-500',
@@ -230,9 +227,9 @@ export default function FeaturePackageManagementPage() {
         tagColor: 'text-indigo-700 bg-indigo-50',
       };
     }
-    if (days === 14) {
+    if (d >= 15 && d <= 30) {
       return {
-        badgeText: 'VIP Hiệu Quả Cao',
+        badgeText: 'Gói nổi bật 1 tháng',
         badgeBg: 'bg-amber-100 text-amber-900 border-amber-300',
         gradientHeader: 'from-amber-500 to-orange-600',
         borderFocus: 'hover:border-amber-500',
@@ -241,7 +238,7 @@ export default function FeaturePackageManagementPage() {
       };
     }
     return {
-      badgeText: `${days} Ngày`,
+      badgeText: `Gói ${d} ngày`,
       badgeBg: 'bg-slate-100 text-slate-800 border-slate-200',
       gradientHeader: 'from-[#283044] to-[#131b2e]',
       borderFocus: 'hover:border-slate-400',
@@ -392,28 +389,6 @@ export default function FeaturePackageManagementPage() {
 
             {/* Filter buttons & View toggles */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Duration filter */}
-              <div className="flex items-center rounded-xl bg-slate-100 p-1">
-                {[
-                  { key: 'all', label: 'Tất cả' },
-                  { key: '1', label: '1 Ngày' },
-                  { key: '7', label: '7 Ngày' },
-                  { key: '14', label: '14 Ngày' },
-                ].map((item) => (
-                  <button
-                    key={item.key}
-                    onClick={() => setDurationFilter(item.key)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      durationFilter === item.key
-                        ? 'bg-white text-[#131b2e] shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
               {/* Status filter */}
               <select
                 value={statusFilter}

@@ -620,30 +620,47 @@ export default function ApplicantTable({
 
                       {/* Trạng thái & Dropdown chuyển trạng thái */}
                       <td className="py-3.5 px-4">
-                        <div className="relative inline-block text-left">
-                          <select
-                            value={app.status?.toLowerCase() || 'pending'}
-                            onChange={(e) => {
-                              const newSt = e.target.value;
-                              if (onChangeStatus) {
-                                onChangeStatus(app.id, newSt);
-                              }
-                            }}
-                            className={`px-2.5 py-1 rounded-xl font-bold text-xs border focus:outline-none focus:ring-2 focus:ring-[#005c55]/20 cursor-pointer ${statusObj.badgeClass}`}
-                          >
-                            <option value={app.status} disabled>
-                              {statusObj.label}
-                            </option>
-                            {availableNext.map((nextSt) => (
-                              <option
-                                key={nextSt.id}
-                                value={nextSt.id}
-                                className="bg-white text-slate-700 font-semibold"
-                              >
-                                ➔ {nextSt.label}
+                        <div className="flex flex-col items-start gap-1.5">
+                          <div className="relative inline-block text-left">
+                            <select
+                              value={app.status?.toLowerCase() || 'pending'}
+                              onChange={(e) => {
+                                const newSt = e.target.value;
+                                if (onChangeStatus) {
+                                  onChangeStatus(app.id, newSt);
+                                }
+                              }}
+                              className={`px-2.5 py-1 rounded-xl font-bold text-xs border focus:outline-none focus:ring-2 focus:ring-[#005c55]/20 cursor-pointer ${statusObj.badgeClass}`}
+                            >
+                              <option value={app.status} disabled>
+                                {statusObj.label}
                               </option>
-                            ))}
-                          </select>
+                              {availableNext.map((nextSt) => (
+                                <option
+                                  key={nextSt.id}
+                                  value={nextSt.id}
+                                  className="bg-white text-slate-700 font-semibold"
+                                >
+                                  ➔ {nextSt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          {app.scheduledInterview?.scheduledAt && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold whitespace-nowrap">
+                              <span className="material-symbols-outlined text-[13px]">event</span>
+                              <span>
+                                Phỏng vấn vào ngày{' '}
+                                {new Date(app.scheduledInterview.scheduledAt).toLocaleString('vi-VN', {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -671,7 +688,7 @@ export default function ApplicantTable({
                               type="button"
                               onClick={() => onScheduleInterview(app)}
                               className="p-1.5 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors"
-                              title="Mời phỏng vấn"
+                              title={app.scheduledInterview ? 'Chỉnh sửa lịch phỏng vấn' : 'Mời phỏng vấn'}
                             >
                               <span className="material-symbols-outlined text-[18px]">
                                 event_available

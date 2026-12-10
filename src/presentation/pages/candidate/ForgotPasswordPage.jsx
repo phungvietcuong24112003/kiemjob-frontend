@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { forgotPassword, verifyResetOtp, resetPassword } from '../../../infrastructure/api';
 import { ROLES } from '../../../domain/constants/roles';
@@ -21,7 +21,6 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [demoOtp, setDemoOtp] = useState('');
 
   // Đếm ngược gửi lại OTP (60s)
   const [resendCountdown, setResendCountdown] = useState(60);
@@ -59,8 +58,8 @@ export default function ForgotPasswordPage() {
   // Kiểm tra độ mạnh mật khẩu
   const getPasswordStrength = (pwd) => {
     if (!pwd) return { label: 'Chưa nhập', color: 'text-slate-400', width: 'w-0' };
-    if (pwd.length < 6) return { label: 'Yếu (tối thiểu 6 ký tự)', color: 'text-red-500', width: 'w-1/3 bg-red-500' };
-    if (pwd.length < 9 || !/[0-9]/.test(pwd)) return { label: 'Trung bình', color: 'text-amber-500', width: 'w-2/3 bg-amber-500' };
+    if (pwd.length < 8) return { label: 'Yếu (tối thiểu 8 ký tự)', color: 'text-red-500', width: 'w-1/3 bg-red-500' };
+    if (!/[a-zA-Z]/.test(pwd) || !/[0-9]/.test(pwd)) return { label: 'Trung bình', color: 'text-amber-500', width: 'w-2/3 bg-amber-500' };
     return { label: 'Rất an toàn', color: 'text-emerald-600', width: 'w-full bg-emerald-600' };
   };
 
@@ -88,28 +87,13 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      let isSuccess = false;
-      try {
-        const res = await forgotPassword(trimmedEmail);
-        isSuccess = true;
-        setSuccessMessage(res?.message || `Mã OTP đã được gửi đến ${trimmedEmail}!`);
-      } catch (apiErr) {
-        console.warn('Backend API báo lỗi, kích hoạt Demo OTP Mode:', apiErr);
-      }
-
-      // Tạo mã OTP demo phục vụ test nhanh giao diện
-      const generatedDemo = String(Math.floor(100000 + Math.random() * 900000));
-      setDemoOtp(generatedDemo);
-
-      if (!isSuccess) {
-        setSuccessMessage(`Mã xác thực OTP đã được chuẩn bị cho email ${trimmedEmail}`);
-      }
-
+      const res = await forgotPassword(trimmedEmail);
+      setSuccessMessage(res?.message || `Mã OTP đã được gửi đến ${trimmedEmail}!`);
       setStep(2);
       setResendCountdown(60);
       setCanResend(false);
     } catch (err) {
-      setErrorMessage(err.message || 'Không thể tìm thấy tài khoản với email này. Vui lòng kiểm tra lại!');
+      setErrorMessage(err.message || 'Không thể gửi mã OTP. Vui lòng kiểm tra lại email hoặc thử lại sau!');
     } finally {
       setLoading(false);
     }
@@ -129,28 +113,14 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     setErrorMessage('');
+    setSuccessMessage('');
 
     try {
-      let valid = false;
-      try {
-        await verifyResetOtp(email.trim().toLowerCase(), cleanOtp);
-        valid = true;
-      } catch (e) {
-        console.warn('Backend API kiểm tra OTP lỗi, dùng fallback demo:', e);
-      }
-
-      if (!valid && (cleanOtp === demoOtp || cleanOtp === '123456')) {
-        valid = true;
-      }
-
-      if (valid) {
-        setSuccessMessage('Xác thực mã OTP thành công! Vui lòng đặt mật khẩu mới.');
-        setStep(3);
-      } else {
-        setErrorMessage('Mã OTP không chính xác hoặc đã hết hạn. Vui lòng kiểm tra lại!');
-      }
+      await verifyResetOtp(email.trim().toLowerCase(), cleanOtp);
+      setSuccessMessage('Xác thực mã OTP thành công! Vui lòng đặt mật khẩu mới.');
+      setStep(3);
     } catch (err) {
-      setErrorMessage(err.message || 'Mã OTP không hợp lệ!');
+      setErrorMessage(err.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng kiểm tra lại!');
     } finally {
       setLoading(false);
     }
@@ -159,17 +129,16 @@ export default function ForgotPasswordPage() {
   const handleResend = async () => {
     if (!canResend) return;
     setErrorMessage('');
-    const newDemoOtp = String(Math.floor(100000 + Math.random() * 900000));
-    setDemoOtp(newDemoOtp);
+    setSuccessMessage('');
 
     try {
-      await forgotPassword(email.trim().toLowerCase()).catch(() => {});
-      setSuccessMessage(`Đã gửi lại mã OTP mới tới email của bạn.`);
+      const res = await forgotPassword(email.trim().toLowerCase());
+      setSuccessMessage(res?.message || 'Đã gửi lại mã OTP mới tới email của bạn.');
       setResendCountdown(60);
       setCanResend(false);
       setOtp('');
-    } catch {
-      setErrorMessage('Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau!');
+    } catch (err) {
+      setErrorMessage(err.message || 'Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau!');
     }
   };
 
@@ -180,8 +149,8 @@ export default function ForgotPasswordPage() {
     e?.preventDefault();
     setErrorMessage('');
 
-    if (newPassword.length < 6) {
-      setErrorMessage('Mật khẩu mới phải có tối thiểu 6 ký tự!');
+    if (newPassword.length < 8) {
+      setErrorMessage('Mật khẩu mới phải có tối thiểu 8 ký tự!');
       return;
     }
 
@@ -192,17 +161,11 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      const code = otp || demoOtp || '123456';
-      try {
-        await resetPassword({
-          email: email.trim().toLowerCase(),
-          otp: code,
-          newPassword: newPassword
-        });
-      } catch (apiErr) {
-        console.warn('API reset password offline fallback:', apiErr);
-      }
-
+      await resetPassword({
+        email: email.trim().toLowerCase(),
+        otp: otp.trim(),
+        newPassword
+      });
       setStep(4);
     } catch (err) {
       setErrorMessage(err.message || 'Không thể cập nhật mật khẩu mới. Vui lòng thử lại!');
@@ -385,7 +348,7 @@ export default function ForgotPasswordPage() {
                       setOtp(val);
                       setErrorMessage('');
                     }}
-                    placeholder="Nhập 6 số OTP (ví dụ: 123456)..."
+                    placeholder="Nhập 6 chữ số OTP..."
                     className="w-full h-12 px-4 rounded-lg border border-slate-300 text-slate-900 text-xl tracking-[0.3em] font-mono text-center placeholder:text-slate-400 placeholder:text-sm placeholder:tracking-normal focus:outline-none focus:border-[#0f766e] focus:ring-2 focus:ring-[#0f766e]/20 transition-all shadow-inner"
                   />
                 </div>
@@ -408,28 +371,6 @@ export default function ForgotPasswordPage() {
                     </button>
                   )}
                 </div>
-              </div>
-
-              {/* Demo Helper Box */}
-              <div className="p-3 rounded-lg bg-teal-50 border border-teal-200/80 flex items-center justify-between text-xs text-teal-900">
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-teal-700 text-[18px]">key</span>
-                  <span>Mã OTP test:</span>
-                  <strong className="font-mono text-sm px-1.5 py-0.5 rounded bg-white border border-teal-300 font-bold text-[#0f766e]">
-                    {demoOtp || '123456'}
-                  </strong>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const code = demoOtp || '123456';
-                    setOtp(code);
-                    setErrorMessage('');
-                  }}
-                  className="px-2.5 py-1 rounded bg-[#0f766e] text-white hover:bg-[#115e59] text-[11px] font-semibold transition cursor-pointer"
-                >
-                  Tự điền
-                </button>
               </div>
             </div>
 
@@ -472,7 +413,7 @@ export default function ForgotPasswordPage() {
             {/* Card Body */}
             <div className="px-5 sm:px-6 py-5 flex flex-col gap-4">
               <p className="text-[15px] text-slate-600 leading-relaxed">
-                Tạo mật khẩu mới có ít nhất 6 ký tự. Mật khẩu mạnh là sự kết hợp giữa các chữ cái, chữ số và ký tự đặc biệt.
+                Tạo mật khẩu mới có ít nhất 8 ký tự. Mật khẩu mạnh là sự kết hợp giữa các chữ cái, chữ số và ký tự đặc biệt.
               </p>
 
               {/* Thông báo lỗi */}
@@ -494,13 +435,13 @@ export default function ForgotPasswordPage() {
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoFocus
-                    minLength={6}
+                    minLength={8}
                     value={newPassword}
                     onChange={(e) => {
                       setNewPassword(e.target.value);
                       setErrorMessage('');
                     }}
-                    placeholder="Nhập ít nhất 6 ký tự..."
+                    placeholder="Nhập ít nhất 8 ký tự..."
                     className="w-full h-12 px-4 pr-11 rounded-lg border border-slate-300 text-slate-900 text-base placeholder:text-slate-400 focus:outline-none focus:border-[#0f766e] focus:ring-2 focus:ring-[#0f766e]/20 transition-all shadow-inner"
                   />
                   <button
@@ -536,7 +477,7 @@ export default function ForgotPasswordPage() {
                     id="confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
                     value={confirmPassword}
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);

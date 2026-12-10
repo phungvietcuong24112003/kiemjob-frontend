@@ -1185,6 +1185,70 @@ export default function CompanyInfomationPage() {
               )}
             </section>
 
+            {/* 2. Card: Hình ảnh công ty & môi trường làm việc */}
+            {(images.length > 0 || isOwnerOrAdmin) && (
+              <section className="bg-white rounded-2xl p-6 shadow-sm border border-[#eaedff] flex flex-col gap-4 transition-shadow hover:shadow-md">
+                <div className="flex items-center justify-between border-b border-[#eaedff] pb-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#e6f7f5] text-[#005c55] flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">photo_library</span>
+                    </div>
+                    <div>
+                      <h2 className="text-base sm:text-lg font-bold text-[#131b2e]">
+                        Hình ảnh công ty ({images.length})
+                      </h2>
+                      <p className="text-xs text-[#6e7977]">
+                        Không gian văn phòng &amp; văn hóa làm việc tại {company.name}
+                      </p>
+                    </div>
+                  </div>
+                  {isOwnerOrAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => galleryImageInputRef.current?.click()}
+                      disabled={uploadingGalleryImage}
+                      className="px-3 py-1.5 rounded-lg bg-[#e6f7f5] hover:bg-[#005c55] text-[#005c55] hover:text-white text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                      <span>{uploadingGalleryImage ? 'Đang tải...' : 'Thêm ảnh'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {images.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                    {images.map((img, idx) => {
+                      const imgUrl = img.url || img.imageUrl;
+                      if (!imgUrl) return null;
+                      return (
+                        <div
+                          key={img.id || idx}
+                          onClick={() => setPreviewImage(imgUrl)}
+                          className="relative aspect-16/10 rounded-xl overflow-hidden bg-[#f2f3ff] border border-[#eaedff] group cursor-pointer shadow-xs"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`Hình ảnh ${company.name} #${idx + 1}`}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <span className="w-9 h-9 rounded-full bg-white/90 text-[#131b2e] flex items-center justify-center shadow">
+                              <span className="material-symbols-outlined text-[20px]">zoom_in</span>
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-6 rounded-xl bg-[#faf8ff] border border-dashed border-[#eaedff] text-center text-xs text-[#6e7977]">
+                    Chưa có hình ảnh hoạt động công ty.
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* 6. Card: Danh sách việc làm đang mở tuyển dụng (từ jobPostApi) */}
             <section className="bg-white rounded-2xl p-6 shadow-sm border border-[#eaedff] flex flex-col gap-5 transition-shadow hover:shadow-md">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#eaedff] pb-3.5">
@@ -1331,6 +1395,48 @@ export default function CompanyInfomationPage() {
                 <span>{openingChat ? 'Đang mở đoạn chat...' : 'Nhắn tin ngay'}</span>
               </button>
             </div>
+
+            {/* Card: Liên kết công ty (Website & Mạng xã hội) */}
+            {links.length > 0 && (
+              <div className="bg-white rounded-2xl p-5 shadow-sm border border-[#eaedff] flex flex-col gap-3">
+                <div className="flex items-center justify-between border-b border-[#eaedff] pb-2.5">
+                  <h4 className="text-sm font-bold text-[#131b2e] flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[#005c55] text-[20px]">public</span>
+                    <span>Liên kết công ty</span>
+                  </h4>
+                  <span className="text-[11px] font-semibold text-[#6e7977]">{links.length} liên kết</span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {links.map((item) => {
+                    const meta = getLinkTypeMeta(item.type);
+                    return (
+                      <a
+                        key={item.id}
+                        href={item.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#faf8ff] hover:bg-[#e6f7f5]/60 border border-[#eaedff] transition-colors group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`w-8 h-8 rounded-lg ${meta.bgColor} ${meta.textColor} flex items-center justify-center shrink-0 text-sm`}>
+                            <i className={meta.iconClass} />
+                          </span>
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-bold text-[#131b2e] block">{meta.label}</span>
+                            <span className="text-xs text-[#005c55] truncate block group-hover:underline">
+                              {item.link}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="material-symbols-outlined text-[16px] text-[#6e7977] group-hover:text-[#005c55] shrink-0">
+                          open_in_new
+                        </span>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Card: Bản đồ vị trí trụ sở công ty (Google Maps) */}
             <div className="bg-white rounded-2xl p-5 shadow-sm border border-[#eaedff] flex flex-col gap-3">
