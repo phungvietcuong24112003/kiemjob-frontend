@@ -747,12 +747,12 @@ export default function CvDetailModal({
                   matchData.overallScore !== undefined ? matchData.overallScore : candidate.aiOverallScore;
                 const hasScore = overall != null && matchStatus === 'SUCCESS';
                 const criteriaBars = [
-                  { label: 'Kỹ năng (35%)', val: matchData.skillScore ?? candidate.aiSkillScore, color: 'bg-indigo-500' },
-                  { label: 'Kinh nghiệm (25%)', val: matchData.experienceScore ?? candidate.aiExperienceScore, color: 'bg-amber-500' },
-                  { label: 'Phù hợp vị trí (15%)', val: matchData.jobRelevanceScore, color: 'bg-blue-500' },
-                  { label: 'Công nghệ (10%)', val: matchData.technologyScore, color: 'bg-cyan-600' },
-                  { label: 'Học vấn (10%)', val: matchData.educationScore ?? candidate.aiEducationScore, color: 'bg-teal-500' },
-                  { label: 'Bổ trợ (5%)', val: matchData.supplementarySkillScore, color: 'bg-purple-500' },
+                  { label: 'Kỹ năng', val: matchData.skillScore ?? candidate.aiSkillScore, color: 'bg-indigo-500' },
+                  { label: 'Kinh nghiệm', val: matchData.experienceScore ?? candidate.aiExperienceScore, color: 'bg-amber-500' },
+                  { label: 'Phù hợp vị trí', val: matchData.jobRelevanceScore, color: 'bg-blue-500' },
+                  { label: 'Công nghệ', val: matchData.technologyScore, color: 'bg-cyan-600' },
+                  { label: 'Học vấn', val: matchData.educationScore ?? candidate.aiEducationScore, color: 'bg-teal-500' },
+                  { label: 'Bổ trợ', val: matchData.supplementarySkillScore, color: 'bg-purple-500' },
                 ];
                 const matchedList = Array.isArray(matchData.matchedSkills) ? matchData.matchedSkills : [];
                 const missingList = Array.isArray(matchData.missingSkills) ? matchData.missingSkills : [];

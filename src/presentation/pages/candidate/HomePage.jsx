@@ -824,20 +824,13 @@ export default function HomePage() {
                           </Link>
 
                           <div className="flex-1 min-w-0">
-                            {/* Badges line: Match Score badge */}
-                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                              {job.matchScore != null && (
-                                <span className="bg-emerald-50 text-[#005c55] text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
-                                  <span className="material-symbols-outlined text-[12px]">verified</span>
-                                  {job.matchScore}% Phù hợp
-                                </span>
-                              )}
-                              {job.isFeatured && (
+                            {job.isFeatured && (
+                              <div className="flex items-center gap-1.5 flex-wrap mb-1">
                                 <span className="bg-amber-50 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded">
                                   Nổi bật
                                 </span>
-                              )}
-                            </div>
+                              </div>
+                            )}
 
                             <Link
                               to={`/jobs/${job.id}`}

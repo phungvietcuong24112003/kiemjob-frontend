@@ -90,7 +90,7 @@ export default function AiScoreDetailModal({
 
   const criteriaItems = [
     {
-      label: 'Kỹ năng chuyên môn (35%)',
+      label: 'Kỹ năng chuyên môn',
       score: aiSkillScore,
       icon: 'code',
       iconColor: 'text-indigo-500',
@@ -98,7 +98,7 @@ export default function AiScoreDetailModal({
       emptyText: 'Không yêu cầu',
     },
     {
-      label: 'Kinh nghiệm làm việc (25%)',
+      label: 'Kinh nghiệm làm việc',
       score: aiExperienceScore,
       icon: 'work',
       iconColor: 'text-amber-500',
@@ -106,7 +106,7 @@ export default function AiScoreDetailModal({
       emptyText: '--',
     },
     {
-      label: 'Phù hợp công việc (15%)',
+      label: 'Phù hợp công việc',
       score: aiJobRelevanceScore,
       icon: 'target',
       iconColor: 'text-blue-500',
@@ -114,7 +114,7 @@ export default function AiScoreDetailModal({
       emptyText: '--',
     },
     {
-      label: 'Công nghệ & công cụ (10%)',
+      label: 'Công nghệ & công cụ',
       score: aiTechnologyScore,
       icon: 'build',
       iconColor: 'text-cyan-600',
@@ -122,7 +122,7 @@ export default function AiScoreDetailModal({
       emptyText: 'Không yêu cầu',
     },
     {
-      label: 'Học vấn (10%)',
+      label: 'Học vấn',
       score: aiEducationScore,
       icon: 'school',
       iconColor: 'text-teal-500',
@@ -130,7 +130,7 @@ export default function AiScoreDetailModal({
       emptyText: 'Không yêu cầu',
     },
     {
-      label: 'Kỹ năng bổ trợ (5%)',
+      label: 'Kỹ năng bổ trợ',
       score: aiSupplementaryScore,
       icon: 'diversity_3',
       iconColor: 'text-purple-500',

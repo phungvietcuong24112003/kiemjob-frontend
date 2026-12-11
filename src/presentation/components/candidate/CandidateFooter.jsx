@@ -48,13 +48,12 @@ export default function CandidateFooter() {
             <Link to="/profile" className="text-sm hover:text-[#005c55] transition-colors">Chứng chỉ kỹ năng ATS</Link>
           </div>
 
-          {/* Về KiemJob */}
+          {/* Tài khoản & Nhà tuyển dụng */}
           <div className="flex flex-col gap-2.5">
-            <span className="text-sm font-bold text-[#131b2e] mb-1 uppercase tracking-wider text-xs">Về KiemJob</span>
-            <a href="#about" className="text-sm hover:text-[#005c55] transition-colors">Giới thiệu công ty</a>
-            <a href="#terms" className="text-sm hover:text-[#005c55] transition-colors">Quy chế hoạt động</a>
-            <a href="#privacy" className="text-sm hover:text-[#005c55] transition-colors">Chính sách bảo mật</a>
-            <a href="#dispute" className="text-sm hover:text-[#005c55] transition-colors">Giải quyết khiếu nại</a>
+            <span className="text-sm font-bold text-[#131b2e] mb-1 uppercase tracking-wider text-xs">Tiện ích &amp; Tuyển dụng</span>
+            <Link to="/applications" className="text-sm hover:text-[#005c55] transition-colors">Việc làm đã ứng tuyển</Link>
+            <Link to="/saved-jobs" className="text-sm hover:text-[#005c55] transition-colors">Việc làm đã lưu</Link>
+            <Link to="/recruiter/post-job" className="text-sm hover:text-[#005c55] transition-colors">Đăng tin tuyển dụng</Link>
             <Link to="/recruiter" className="text-sm font-semibold text-[#005c55] hover:underline">Dành cho nhà tuyển dụng</Link>
           </div>
         </div>
@@ -62,11 +61,9 @@ export default function CandidateFooter() {
         {/* Bottom Bar */}
         <div className="pt-6 flex flex-col md:flex-row items-center justify-between gap-4 border-t border-[#dae2fd] text-xs text-[#6e7977]">
           <span>© 2026 KiemJob Joint Stock Company. Bản quyền đã được bảo lưu.</span>
-          <div className="flex items-center gap-6">
-            <a href="#terms" className="hover:text-[#005c55] transition-colors">Điều khoản sử dụng</a>
-            <a href="#privacy" className="hover:text-[#005c55] transition-colors">Bảo mật thông tin</a>
-            <a href="#contact" className="hover:text-[#005c55] transition-colors">Liên hệ hợp tác</a>
-          </div>
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:text-[#005c55] transition-colors">
+            Liên hệ hỗ trợ: {SUPPORT_EMAIL}
+          </a>
         </div>
       </div>
     </footer>
