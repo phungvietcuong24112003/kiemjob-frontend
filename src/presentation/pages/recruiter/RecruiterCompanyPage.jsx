@@ -748,26 +748,7 @@ export default function RecruiterCompanyPage() {
             </p>
           </div>
         </div>
-      ) : isPending ? (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200/80 shadow-xs flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-            <span className="material-symbols-outlined text-[20px]">hourglass_top</span>
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2">
-              <h4 className="text-sm font-bold text-amber-900">
-                Hồ sơ doanh nghiệp đang chờ kiểm duyệt (Pending)
-              </h4>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-200 text-amber-900">
-                Chờ duyệt
-              </span>
-            </div>
-            <p className="text-xs text-amber-800/90 mt-1 leading-relaxed">
-              Thông tin công ty đang trong hàng đợi phê duyệt từ đội ngũ Quản trị viên KiemJob. Bạn vẫn có thể cập nhật thông tin và bổ sung giấy phép kinh doanh để được duyệt nhanh hơn.
-            </p>
-          </div>
-        </div>
-      ) : (
+      ) : !isPending ? (
         <div className="p-4 rounded-2xl bg-[#97f5cc]/20 border border-[#006c4e]/20 shadow-xs flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-[#005c55] text-white flex items-center justify-center shrink-0 shadow-xs">
             <span className="material-symbols-outlined text-[20px]">verified</span>
@@ -779,7 +760,7 @@ export default function RecruiterCompanyPage() {
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Main Company Card with Banner & Logo */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">

@@ -524,7 +524,7 @@ export default function RecruiterLoginPage() {
                   <span>Doanh nghiệp chưa có tài khoản?</span>
                 </div>
                 <Link to="/recruiter/register" className="font-bold text-teal-800 hover:text-teal-900 underline whitespace-nowrap">
-                  Đăng ký nhận 3 tin miễn phí
+                  Đăng ký tài khoản
                 </Link>
               </div>
             </div>
