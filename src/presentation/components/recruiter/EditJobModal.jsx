@@ -22,6 +22,15 @@ export default function EditJobModal({
   const [activeTab, setActiveTab] = useState(initialTab); // 'general' | 'addresses' | 'details'
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  const rawJobStatus = String(job?.status || '').toLowerCase();
+  const modJobStatus = String(job?.moderationStatus || '').toUpperCase();
+  const isDraft =
+    modJobStatus === 'DRAFT' ||
+    (rawJobStatus === 'draft' &&
+      modJobStatus !== 'PENDING_REVIEW' &&
+      modJobStatus !== 'REJECTED' &&
+      modJobStatus !== 'APPROVED');
   const [requiredSkills, setRequiredSkills] = useState([]);
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -211,8 +220,7 @@ export default function EditJobModal({
     setDetailsList((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSave = async (publishFromDraft = false) => {
     setErrorMessage('');
 
     if (!formData.title.trim()) {
@@ -252,6 +260,12 @@ export default function EditJobModal({
       return;
     }
 
+    if (publishFromDraft && !formData.applicationDeadline) {
+      setErrorMessage('Vui lòng chọn hạn chót nộp hồ sơ khi đăng tin.');
+      setActiveTab('general');
+      return;
+    }
+
     if (formData.applicationDeadline && formData.applicationDeadline < todayStr) {
       setErrorMessage(`Hạn chót nộp hồ sơ (${formData.applicationDeadline}) không được ở trong quá khứ hoặc trước ngày hôm nay (${todayStr}).`);
       setActiveTab('general');
@@ -270,6 +284,9 @@ export default function EditJobModal({
           addressDetail: a.addressDetail?.trim() || null,
         }));
 
+      const nextStatus = publishFromDraft ? 'open' : formData.status;
+      const submitForReview = publishFromDraft ? true : nextStatus !== 'draft';
+
       // 1. Cập nhật thông tin chung bài post (Table job_posts)
       const payload = {
         companyId: job.companyId,
@@ -282,7 +299,8 @@ export default function EditJobModal({
         workingMode: formData.workingMode,
         salaryMin: min,
         salaryMax: max,
-        status: formData.status,
+        status: nextStatus,
+        submitForReview: submitForReview,
         addresses: validAddresses,
         requiredSkills: requiredSkills,
       };
@@ -416,7 +434,13 @@ export default function EditJobModal({
         )}
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSave(false);
+          }}
+          className="flex-1 overflow-y-auto p-6 space-y-5"
+        >
           {activeTab === 'general' && (
             <div className="space-y-4">
               {/* Tiêu đề */}
@@ -780,19 +804,23 @@ export default function EditJobModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="px-4 py-2 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#3e4947] rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
+            className="px-4 py-2 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#3e4947] rounded-xl text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
           >
             Hủy bỏ
           </button>
           <button
             type="button"
-            onClick={handleSubmit}
+            onClick={() => handleSave(false)}
             disabled={isSubmitting}
-            className="flex items-center gap-1.5 px-5 py-2 bg-[#005c55] hover:bg-[#0f766e] text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 active:scale-[.98]"
+            className={`flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50 active:scale-[.98] cursor-pointer ${
+              isDraft
+                ? 'bg-white border border-[#005c55] text-[#005c55] hover:bg-emerald-50'
+                : 'bg-[#005c55] hover:bg-[#0f766e] text-white shadow-sm'
+            }`}
           >
             {isSubmitting ? (
               <>
-                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
                 <span>Đang lưu...</span>
               </>
             ) : (
@@ -802,6 +830,26 @@ export default function EditJobModal({
               </>
             )}
           </button>
+          {isDraft && (
+            <button
+              type="button"
+              onClick={() => handleSave(true)}
+              disabled={isSubmitting}
+              className="flex items-center gap-1.5 px-5 py-2 bg-[#005c55] hover:bg-[#0f766e] text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 active:scale-[.98] cursor-pointer"
+            >
+              {isSubmitting ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span>Đang đăng...</span>
+                </>
+              ) : (
+                <>
+                  <span className="material-symbols-outlined text-[18px]">send</span>
+                  <span>Đăng tin</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>
