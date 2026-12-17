@@ -98,7 +98,12 @@ const mapJobPost = (item) => {
   if (item.postedAt || item.posted_at || item.createdAt || item.created_at) {
     const rawDate = item.postedAt || item.posted_at || item.createdAt || item.created_at;
     try {
-      const d = new Date(rawDate);
+      const normalizedDate =
+        typeof rawDate === 'string' &&
+        /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(rawDate.trim())
+          ? `${rawDate.trim().replace(' ', 'T')}Z`
+          : rawDate;
+      const d = new Date(normalizedDate);
       const diffHours = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60));
       if (diffHours < 1) {
         postedText = 'Đăng vừa xong';

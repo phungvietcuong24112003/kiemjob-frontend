@@ -81,19 +81,9 @@ export default function PostJobManagementPage() {
   const [pageSize, setPageSize] = useState(15);
   const [toastMsg, setToastMsg] = useState(null);
 
-  // Tab chính: Quản lý tin ('jobs') hoặc Đối soát thanh toán ('reconciliation')
-  const [activeMainTab, setActiveMainTab] = useState('jobs');
-  const [reconciliationOrders, setReconciliationOrders] = useState([]);
-  const [loadingReconciliation, setLoadingReconciliation] = useState(false);
-
   // Modal Từ chối tin tuyển dụng
   const [rejectModalJob, setRejectModalJob] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
-
-  // Modal Kích hoạt thủ công cho đơn đối soát
-  const [manualActivateOrder, setManualActivateOrder] = useState(null);
-  const [manualReason, setManualReason] = useState('');
-  const [manualDays, setManualDays] = useState(30);
 
   // Modal State
   const [selectedJob, setSelectedJob] = useState(null);
@@ -414,44 +404,6 @@ export default function PostJobManagementPage() {
     await runSequentialBulkModeration('REJECTED', reason);
   };
 
-  const fetchReconciliationOrders = async () => {
-    setLoadingReconciliation(true);
-    try {
-      const res = await jobPostingOrderApi.getReconciliationOrders();
-      const list = res?.data?.content || res?.content || [];
-      setReconciliationOrders(list);
-    } catch (err) {
-      console.error('Lỗi tải đơn đối soát:', err);
-      showToast('Không thể tải danh sách đơn đối soát', 'error');
-    } finally {
-      setLoadingReconciliation(false);
-    }
-  };
-
-  const handleManualActivate = async () => {
-    if (!manualActivateOrder) return;
-    if (!manualReason.trim()) {
-      showToast('Vui lòng nhập lý do kích hoạt thủ công', 'error');
-      return;
-    }
-    try {
-      await jobPostingOrderApi.manualActivateOrder(manualActivateOrder.id, manualReason.trim(), manualDays);
-      showToast(`Đã kích hoạt thành công đơn #${manualActivateOrder.id}!`);
-      setManualActivateOrder(null);
-      await fetchReconciliationOrders();
-      await fetchJobs();
-    } catch (err) {
-      console.error('Lỗi kích hoạt thủ công:', err);
-      showToast(err?.response?.data?.message || 'Không thể kích hoạt đơn', 'error');
-    }
-  };
-
-  useEffect(() => {
-    if (activeMainTab === 'reconciliation') {
-      fetchReconciliationOrders();
-    }
-  }, [activeMainTab]);
-
   const handleUpdateStatus = async (id, title, newStatus) => {
     setActionLoadingId(id);
     try {
@@ -735,32 +687,11 @@ export default function PostJobManagementPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-[18px] font-bold text-[#131b2e] tracking-tight">Kiểm Duyệt Tin Tuyển Dụng & Đối Soát Tài Chính</h1>
-          <div className="flex items-center gap-2 mt-2">
-            <button
-              onClick={() => setActiveMainTab('jobs')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                activeMainTab === 'jobs'
-                  ? 'bg-[#005c55] text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              Quản lý & Duyệt tin tuyển dụng
-            </button>
-            <button
-              onClick={() => setActiveMainTab('reconciliation')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                activeMainTab === 'reconciliation'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              <span>Đối soát thanh toán & Kích hoạt thủ công</span>
-            </button>
-          </div>
+          <h1 className="text-[18px] font-bold text-[#131b2e] tracking-tight">Kiểm Duyệt Tin Tuyển Dụng</h1>
+          <p className="text-xs text-[#6e7977] mt-0.5">Quản lý và phê duyệt tin tuyển dụng trên hệ thống</p>
         </div>
         <button
-          onClick={activeMainTab === 'jobs' ? fetchJobs : fetchReconciliationOrders}
+          onClick={fetchJobs}
           className="self-start md:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#eaedff] border border-[#eaedff] text-[#005c55] rounded-lg text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
         >
           <span className="material-symbols-outlined text-[18px]">refresh</span>
@@ -769,7 +700,6 @@ export default function PostJobManagementPage() {
       </div>
 
       {/* Main card */}
-      {activeMainTab === 'jobs' ? (
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-[#eaedff] shadow-xs space-y-4">
         {/* Thanh công cụ & tiến độ Chấm điểm AI hàng loạt */}
         <div className="p-3.5 rounded-xl bg-[#f8f9ff] border border-[#eaedff] space-y-3">
@@ -1255,182 +1185,6 @@ export default function PostJobManagementPage() {
           </div>
         )}
       </div>
-      ) : (
-      /* Bảng Đối soát tài chính */
-      <div className="bg-white p-4 sm:p-5 rounded-xl border border-blue-200 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-5 bg-blue-600 rounded-full" />
-            <h2 className="text-sm font-bold text-slate-900">
-              Danh sách đơn hàng cần đối soát tài chính
-            </h2>
-          </div>
-          <span className="text-xs text-slate-500">
-            Các giao dịch nộp trễ (PAID_AFTER_EXPIRED), lệch số tiền (AMOUNT_MISMATCH)...
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          {loadingReconciliation ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              <div className="inline-block animate-spin w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full mb-2" />
-              <p>Đang tải danh sách đơn đối soát...</p>
-            </div>
-          ) : reconciliationOrders.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              <span className="material-symbols-outlined text-4xl text-slate-300 mb-1">check_circle</span>
-              <p className="font-semibold text-sm text-slate-800">Không có đơn hàng nào cần đối soát</p>
-              <p className="text-[11px] mt-0.5">Tất cả các giao dịch đều đã được xử lý chuẩn xác.</p>
-            </div>
-          ) : (
-            <table className="w-full text-left text-[13px]">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-bold text-[11px]">
-                  <th className="pb-3">Mã đơn</th>
-                  <th className="pb-3">Tin tuyển dụng</th>
-                  <th className="pb-3">Doanh nghiệp</th>
-                  <th className="pb-3">Số tiền</th>
-                  <th className="pb-3">Trạng thái đơn</th>
-                  <th className="pb-3">Đối soát</th>
-                  <th className="pb-3">Hoàn tiền</th>
-                  <th className="pb-3 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {reconciliationOrders.map((ord) => (
-                  <tr key={ord.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 font-mono font-bold text-slate-700">#{ord.id}</td>
-                    <td className="py-3 font-semibold text-slate-900 max-w-xs truncate">{ord.jobTitle}</td>
-                    <td className="py-3 text-slate-600">{ord.companyName}</td>
-                    <td className="py-3 font-bold text-blue-700">{ord.totalAmount?.toLocaleString('vi-VN')} đ</td>
-                    <td className="py-3">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700">
-                        {ord.status}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800">
-                        {ord.reconciliationStatus}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                        ord.refundStatus !== 'NONE' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {ord.refundStatus}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right">
-                      {ord.refundStatus === 'NONE' && ord.reconciliationStatus !== 'RECONCILED_ACTIVATED' ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setManualActivateOrder(ord);
-                            setManualDays(ord.durationDays || 30);
-                            setManualReason('');
-                          }}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          Kích hoạt thủ công
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400 italic">Đã xử lý / Đã hoàn tiền</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        {/* ── Phân trang ── */}
-        {!loading && filteredJobs.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#eaedff] text-xs">
-            {/* Thông tin tổng & chọn số bài/trang */}
-            <div className="flex items-center gap-3 text-[#6e7977]">
-              <span>
-                Hiển thị{' '}
-                <strong className="text-[#131b2e]">
-                  {Math.min((currentPage - 1) * pageSize + 1, filteredJobs.length)}–
-                  {Math.min(currentPage * pageSize, filteredJobs.length)}
-                </strong>{' '}
-                / <strong className="text-[#131b2e]">{filteredJobs.length}</strong> tin
-              </span>
-              <select
-                value={pageSize}
-                onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
-                className="px-2 py-1 rounded-lg border border-[#eaedff] bg-[#f2f3ff] text-[#131b2e] font-semibold focus:outline-none cursor-pointer"
-              >
-                <option value={15}>15 / trang</option>
-                <option value={20}>20 / trang</option>
-                <option value={50}>50 / trang</option>
-              </select>
-            </div>
-
-            {/* Nút trang */}
-            {totalPages > 1 && (
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setCurrentPage(1)}
-                  disabled={currentPage === 1}
-                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
-                  title="Trang đầu"
-                >
-                  <span className="material-symbols-outlined text-[16px]">first_page</span>
-                </button>
-                <button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">chevron_left</span>
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1)
-                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
-                  .reduce((acc, p, idx, arr) => {
-                    if (idx > 0 && p - arr[idx - 1] > 1) acc.push('…');
-                    acc.push(p);
-                    return acc;
-                  }, [])
-                  .map((item, idx) =>
-                    item === '…' ? (
-                      <span key={`ellipsis-${idx}`} className="px-1.5 text-[#6e7977]">…</span>
-                    ) : (
-                      <button
-                        key={item}
-                        onClick={() => setCurrentPage(item)}
-                        className={`w-7 h-7 rounded-lg text-[12px] font-bold transition-colors cursor-pointer ${
-                          currentPage === item
-                            ? 'bg-[#005c55] text-white shadow-sm'
-                            : 'hover:bg-[#eaedff] text-[#131b2e]'
-                        }`}
-                      >
-                        {item}
-                      </button>
-                    )
-                  )}
-                <button
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
-                </button>
-                <button
-                  onClick={() => setCurrentPage(totalPages)}
-                  disabled={currentPage === totalPages}
-                  className="p-1.5 rounded-lg hover:bg-[#eaedff] disabled:opacity-30 transition-colors cursor-pointer"
-                  title="Trang cuối"
-                >
-                  <span className="material-symbols-outlined text-[16px]">last_page</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      )}
 
       {/* ======================================================== */}
       {/* REDESIGNED MODAL DIALOG: CHI TIẾT ĐẦY ĐỦ BÀI TUYỂN DỤNG */}
@@ -2146,96 +1900,6 @@ export default function PostJobManagementPage() {
                 className="px-4 py-2 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 {actionLoadingId === rejectModalJob.id ? 'Đang xử lý...' : 'Xác nhận từ chối'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Kích hoạt thủ công cho đơn đối soát */}
-      {manualActivateOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white w-full max-w-lg rounded-2xl p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-blue-600 font-bold text-base">
-                <span className="material-symbols-outlined">verified</span>
-                <span>Kích hoạt tin thủ công (Đối soát)</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManualActivateOrder(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Mã đơn hàng:</span>
-                <span className="font-mono font-bold text-slate-800">#{manualActivateOrder.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Tin tuyển dụng:</span>
-                <span className="font-semibold text-slate-900 max-w-xs truncate">{manualActivateOrder.jobTitle}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Doanh nghiệp:</span>
-                <span className="font-medium text-slate-800">{manualActivateOrder.companyName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Số tiền đã trả:</span>
-                <span className="font-bold text-blue-700">{manualActivateOrder.totalAmount?.toLocaleString('vi-VN')} đ</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Lý do đối soát:</span>
-                <span className="font-bold text-amber-700">{manualActivateOrder.reconciliationStatus}</span>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Số ngày hiển thị được cấp:
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={manualDays}
-                  onChange={(e) => setManualDays(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Lý do / Ghi chú đối soát của Admin <span className="text-red-500">*</span>:
-                </label>
-                <textarea
-                  value={manualReason}
-                  onChange={(e) => setManualReason(e.target.value)}
-                  placeholder="Ghi chú xác minh giao dịch (VD: Đã kiểm tra sao kê ngân hàng nộp tiền đúng sau khi đơn quá hạn...)"
-                  rows={3}
-                  className="w-full text-xs p-3 border border-slate-200 rounded-xl focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setManualActivateOrder(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleManualActivate}
-                className="px-5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-colors cursor-pointer"
-              >
-                Kích hoạt ngay
               </button>
             </div>
           </div>
