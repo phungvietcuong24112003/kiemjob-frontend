@@ -457,17 +457,6 @@ export default function JobCategoryManagementPage() {
                         </span>
                       </div>
                     </div>
-
-                    {/* Huy hiệu số lượng chuyên môn góc phải */}
-                    <div
-                      className="flex items-center gap-1 px-2.5 py-1 bg-[#f2f3ff] rounded-md text-[11px] font-bold text-[#005c55] border border-[#eaedff] shrink-0"
-                      title={`${specCount} chuyên môn`}
-                    >
-                      <span className="material-symbols-outlined text-[14px]">
-                        school
-                      </span>
-                      <span>{specCount}</span>
-                    </div>
                   </div>
 
                   {/* Mô tả ngắn */}

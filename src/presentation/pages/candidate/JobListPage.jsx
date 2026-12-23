@@ -242,6 +242,12 @@ export default function JobListPage() {
     }, { replace: true });
   }, [setSearchParams]);
 
+  // Sync category from URL (e.g. when clicking a category in CandidateHeader while on /jobs)
+  useEffect(() => {
+    const urlCat = searchParams.get('categoryId') || searchParams.get('category') || '';
+    setSelectedCategory((prev) => (prev === urlCat ? prev : urlCat));
+  }, [searchParams]);
+
   // Load provinces on mount
   useEffect(() => {
     provinceApi.getProvinces()
@@ -552,7 +558,16 @@ export default function JobListPage() {
   const handleCategoryChange = (catId) => {
     const val = selectedCategory === String(catId) ? '' : String(catId);
     setSelectedCategory(val);
-    updateUrlParam('categoryId', val);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('categoryId');
+      if (val) {
+        next.set('category', val);
+      } else {
+        next.delete('category');
+      }
+      return next;
+    }, { replace: true });
     setCurrentPage(1);
   };
 

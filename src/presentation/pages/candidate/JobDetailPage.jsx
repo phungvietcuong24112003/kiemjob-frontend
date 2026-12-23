@@ -824,7 +824,7 @@ export default function JobDetailPage() {
                   <span className="text-[11px] font-bold text-[#6e7977] uppercase tracking-wider">
                     Mức thu nhập
                   </span>
-                  <span className="text-lg sm:text-xl font-extrabold text-[#005c55] mt-0.5 line-clamp-1" title={job.salaryDisplay}>
+                  <span className="text-base sm:text-lg font-extrabold text-[#005c55] mt-0.5 leading-snug break-words" title={job.salaryDisplay}>
                     {job.salaryDisplay || job.salary}
                   </span>
                   <span className="text-[11px] text-[#6e7977] mt-0.5">
