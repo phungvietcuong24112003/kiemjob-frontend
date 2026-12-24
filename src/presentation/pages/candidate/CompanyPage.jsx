@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getApprovedCompanies } from '../../../infrastructure/api/companyApi';
+import { getApprovedCompanies, getCompanyAddresses } from '../../../infrastructure/api/companyApi';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
 
 export default function CompanyPage() {
@@ -10,7 +10,6 @@ export default function CompanyPage() {
 
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [selectedIndustry, setSelectedIndustry] = useState(initialIndustry);
-  const [selectedCompany, setSelectedCompany] = useState(null);
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -21,21 +20,36 @@ export default function CompanyPage() {
       setError('');
       const res = await getApprovedCompanies(0, 100);
       const list = Array.isArray(res) ? res : res?.content ?? res?.items ?? [];
-      const formatted = list.map((c) => ({
-        id: c.id,
-        name: c.name || 'Công ty chưa đặt tên',
-        industry: c.companyType || 'Doanh nghiệp',
-        tagline: c.description || 'Doanh nghiệp uy tín trên nền tảng KiemJob',
-        logo: c.logoUrl || 'https://images.unsplash.com/photo-1549923746-c502d488b3ea?auto=format&fit=crop&w=150&q=80',
-        banner: c.bannerUrl || 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
-        size: '50-150 nhân viên',
-        rating: 4.8,
-        reviewsCount: 120,
-        verified: c.status === 'approved',
-        openJobs: 0,
-        membershipTier: c.membershipTier || 'bronze',
-        perks: ['Môi trường chuyên nghiệp', 'Đãi ngộ cạnh tranh', 'Cơ hội thăng tiến'],
-      }));
+
+      const addressResults = await Promise.allSettled(
+        list.map((c) => getCompanyAddresses(c.id))
+      );
+
+      const formatted = list.map((c, idx) => {
+        const addrRes = addressResults[idx];
+        const addresses =
+          addrRes?.status === 'fulfilled' && Array.isArray(addrRes.value)
+            ? addrRes.value
+            : [];
+        const uniqueProvinces = Array.from(
+          new Set(
+            addresses
+              .map((a) => a?.provinceName?.trim())
+              .filter(Boolean)
+          )
+        );
+
+        return {
+          id: c.id,
+          name: c.name || 'Công ty chưa đặt tên',
+          industry: c.companyType || '',
+          logo: c.logoUrl || 'https://images.unsplash.com/photo-1549923746-c502d488b3ea?auto=format&fit=crop&w=150&q=80',
+          banner: c.bannerUrl || 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
+          verified: c.status === 'approved',
+          membershipTier: c.membershipTier || 'bronze',
+          location: uniqueProvinces.join(', '),
+        };
+      });
       setCompanies(formatted);
     } catch (err) {
       setError(err.message || 'Không thể tải danh sách công ty');
@@ -175,49 +189,6 @@ export default function CompanyPage() {
 
       {/* Main Companies Grid */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 space-y-6">
-        {/* Industry Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-          <button
-            type="button"
-            onClick={() => handleIndustryChange('all')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-              selectedIndustry === 'all'
-                ? 'bg-[#005c55] text-white shadow-sm ring-2 ring-[#005c55]/20'
-                : 'bg-white hover:bg-[#eaedff] text-[#3e4947] border border-[#eaedff]'
-            }`}
-          >
-            <span>Tất cả ngành</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-              selectedIndustry === 'all' ? 'bg-white/20 text-white' : 'bg-[#f2f3ff] text-[#6e7977]'
-            }`}>
-              {companies.length}
-            </span>
-          </button>
-
-          {industries.map((ind) => {
-            const isSelected = selectedIndustry.toLowerCase() === ind.toLowerCase();
-            return (
-              <button
-                key={ind}
-                type="button"
-                onClick={() => handleIndustryChange(isSelected ? 'all' : ind)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#005c55] text-white shadow-sm ring-2 ring-[#005c55]/20'
-                    : 'bg-white hover:bg-[#eaedff] text-[#3e4947] border border-[#eaedff]'
-                }`}
-              >
-                <span>{ind}</span>
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                  isSelected ? 'bg-white/20 text-white' : 'bg-[#f2f3ff] text-[#005c55]'
-                }`}>
-                  {industryCounts[ind] || 0}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Section Header */}
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-bold text-[#131b2e] flex items-center gap-2">
@@ -316,43 +287,28 @@ export default function CompanyPage() {
                       <CompanyTierBadge tier={comp.membershipTier || 'bronze'} size="xs" />
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleIndustryChange(comp.industry)}
-                      className="text-xs text-[#006c4e] hover:text-[#005c55] font-semibold mt-1 inline-flex items-center gap-1 hover:underline cursor-pointer"
-                      title="Lọc các công ty cùng ngành"
-                    >
-                      <span className="material-symbols-outlined text-[13px]">category</span>
-                      <span>{comp.industry}</span>
-                    </button>
-                    <p className="text-sm text-[14px] text-[#3e4947] mt-2 line-clamp-2 leading-relaxed">{comp.tagline}</p>
+                    {comp.industry && (
+                      <button
+                        type="button"
+                        onClick={() => handleIndustryChange(comp.industry)}
+                        className="text-xs text-[#006c4e] hover:text-[#005c55] font-semibold mt-2 inline-flex items-center gap-1 hover:underline cursor-pointer"
+                        title="Lọc các công ty cùng ngành"
+                      >
+                        <span className="material-symbols-outlined text-[13px]">category</span>
+                        <span>{comp.industry}</span>
+                      </button>
+                    )}
 
-                    <div className="mt-4 flex items-center gap-3 text-xs text-[#6e7977]">
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[15px]">group</span>
-                        {comp.size}
-                      </span>
-                      <span>•</span>
-                      <span className="flex items-center gap-1 font-bold text-[#131b2e]">
-                        <span className="material-symbols-outlined text-[15px] text-amber-500 fill">star</span>
-                        {comp.rating} ({comp.reviewsCount})
-                      </span>
-                    </div>
-
-                    {/* Highlights */}
-                    <div className="mt-3 pt-3 border-t border-[#f2f3ff] space-y-1">
-                      {comp.perks?.slice(0, 2).map((perk, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5 text-[11px] text-[#3e4947]">
-                          <span className="material-symbols-outlined text-[#006c4e] text-[14px]">check</span>
-                          <span className="truncate">{perk}</span>
-                        </div>
-                      ))}
-                    </div>
+                    {comp.location && (
+                      <div className="mt-2.5 flex items-start gap-1.5 text-xs text-[#6e7977]">
+                        <span className="material-symbols-outlined text-[15px] text-[#005c55] shrink-0 mt-0.5">location_on</span>
+                        <span className="line-clamp-2">{comp.location}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="p-5 pt-0 mt-3 flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#005c55]">{comp.openJobs} việc làm đang mở</span>
+                <div className="p-5 pt-0 mt-3 flex items-center justify-end">
                   <Link
                     to={`/companies/${comp.id}`}
                     className="px-3 py-1.5 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#005c55] text-xs font-bold rounded-xl transition-colors"
@@ -365,71 +321,6 @@ export default function CompanyPage() {
           </div>
         )}
       </div>
-
-      {/* Company Detail Modal */}
-      {selectedCompany && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl space-y-5 border border-[#eaedff] max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
-              <div className="flex items-start gap-4">
-                <img
-                  src={selectedCompany.logo}
-                  alt={selectedCompany.name}
-                  className="w-16 h-16 rounded-2xl object-contain bg-[#f2f3ff] p-2 border border-[#eaedff]"
-                />
-                <div>
-                  <h3 className="text-xl font-bold text-[#131b2e]">{selectedCompany.name}</h3>
-                  <p className="text-xs text-[#005c55] font-semibold">{selectedCompany.industry}</p>
-                  <p className="text-xs text-[#6e7977] mt-1">{selectedCompany.location}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedCompany(null)}
-                className="p-1 rounded-lg text-[#6e7977] hover:text-[#ba1a1a]"
-              >
-                <span className="material-symbols-outlined text-[22px]">close</span>
-              </button>
-            </div>
-
-            <div>
-              <h4 className="text-sm font-bold text-[#131b2e] mb-1">Giới thiệu tổng quan</h4>
-              <p className="text-sm text-[14px] text-[#3e4947] leading-relaxed">{selectedCompany.about}</p>
-            </div>
-
-            <div>
-              <h4 className="text-sm font-bold text-[#131b2e] mb-2">Chế độ đãi ngộ nổi bật</h4>
-              <ul className="space-y-1.5 text-xs sm:text-sm text-[#3e4947]">
-                {selectedCompany.perks.map((p, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="material-symbols-outlined text-[#006c4e] text-[16px] shrink-0 mt-0.5">check_circle</span>
-                    <span>{p}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="pt-4 border-t border-[#eaedff] flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-xs font-bold text-[#005c55]">{selectedCompany.openJobs} vị trí đang tuyển</span>
-              <div className="flex items-center gap-2">
-                <Link
-                  to={`/companies/${selectedCompany.id}`}
-                  onClick={() => setSelectedCompany(null)}
-                  className="px-4 py-2.5 bg-[#f2f3ff] hover:bg-[#eaedff] text-[#005c55] text-xs font-bold rounded-xl transition-all"
-                >
-                  Xem trang công ty
-                </Link>
-                <Link
-                  to={`/jobs?q=${encodeURIComponent(selectedCompany.name)}`}
-                  onClick={() => setSelectedCompany(null)}
-                  className="px-5 py-2.5 bg-[#005c55] hover:bg-[#007952] text-white text-xs font-bold rounded-xl shadow-md transition-all"
-                >
-                  Xem các việc làm
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
