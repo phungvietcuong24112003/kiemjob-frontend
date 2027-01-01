@@ -8,7 +8,11 @@ import {
   deleteJobPost as deleteJobPostApi,
 } from '../../../infrastructure/api';
 import PromoteJobModal from './components/PromoteJobModal';
-import { getFeaturedRemainingInfo } from '../../../infrastructure/utils/featuredUtils';
+import {
+  getFeaturedRemainingInfo,
+  formatDateTimeWithSeconds,
+  formatCountdownWithSeconds,
+} from '../../../infrastructure/utils/featuredUtils';
 import { useDialog } from '../../../application/context/DialogContext';
 
 
@@ -31,6 +35,14 @@ export default function JobManagementPage() {
   const [companyStatus, setCompanyStatus] = useState('approved');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Feature Packages State (GET /api/feature-packages)
   const [featurePackages, setFeaturePackages] = useState([]);
@@ -573,23 +585,29 @@ export default function JobManagementPage() {
                     )}
 
                     {job.postingType === 'PAID' && job.paidUntil && (
-                      <span className="text-[10px] text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                        Hạn hiển thị: {new Date(job.paidUntil).toLocaleDateString('vi-VN')}
+                      <span
+                        title={`Hết hạn hiển thị: ${formatDateTimeWithSeconds(job.paidUntil)}`}
+                        className="text-[10px] text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded border border-blue-100 tabular-nums"
+                      >
+                        Hạn bài: {formatDateTimeWithSeconds(job.paidUntil)} ({formatCountdownWithSeconds(job.paidUntil, nowMs)})
                       </span>
                     )}
 
                     {Boolean(job.isFeatured ?? job.is_featured) && (() => {
-                      const { remainingText, untilTitle } = getFeaturedRemainingInfo(
-                        job.featuredUntil ?? job.featured_until
+                      const { remainingText, untilText, untilTitle } = getFeaturedRemainingInfo(
+                        job.featuredUntil ?? job.featured_until,
+                        null,
+                        nowMs
                       );
                       return (
                         <span
                           title={untilTitle}
-                          className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs tracking-wide"
+                          className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs tracking-wide tabular-nums"
                         >
                           <span className="material-symbols-outlined text-[13px]">local_fire_department</span>
                           <span>
-                            Đang Nổi Bật{remainingText ? ` (${remainingText})` : ''}
+                            Nổi Bật{untilText ? ` • Hết hạn ${untilText}` : ''}
+                            {remainingText ? ` (${remainingText})` : ''}
                           </span>
                         </span>
                       );

@@ -292,6 +292,26 @@ export const jobPostApi = {
   syncJobAddresses: async (jobId, addresses) => {
     return await apiClient.put(`/job-addresses/job-post/${jobId}`, addresses);
   },
+
+  /**
+   * Ứng viên phân tích độ tương thích AI giữa CV và tin tuyển dụng.
+   * Backend: POST /api/job-posts/{jobId}/ai-match?cvId=...&forceRefresh=...
+   */
+  matchCvWithJob: async (jobId, cvId, forceRefresh = false) => {
+    return await apiClient.post(`/job-posts/${jobId}/ai-match`, null, {
+      params: { cvId, forceRefresh },
+    });
+  },
+
+  /**
+   * Ứng viên lấy kết quả phân tích AI CV-Job đã lưu trước đó.
+   * Backend: GET /api/job-posts/{jobId}/ai-match?cvId=...
+   */
+  getSavedCvJobMatch: async (jobId, cvId) => {
+    return await apiClient.get(`/job-posts/${jobId}/ai-match`, {
+      params: { cvId },
+    });
+  },
 };
 
 export const {
@@ -325,6 +345,8 @@ export const {
   updateJobAddress,
   deleteJobAddress,
   syncJobAddresses,
+  matchCvWithJob,
+  getSavedCvJobMatch,
 } = jobPostApi;
 
 export default jobPostApi;

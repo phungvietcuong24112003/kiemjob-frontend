@@ -16,6 +16,7 @@ import { recommendationApi } from '../../../infrastructure/api/recommendationApi
 import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
 import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
 import RichTextViewer from '../../components/editor/RichTextViewer';
+import CandidateAiMatchModal from '../../components/candidate/CandidateAiMatchModal';
 
 import { SITE_URL } from '../../../config/site';
 
@@ -150,6 +151,7 @@ export default function JobDetailPage() {
 
   // Modal ứng tuyển CV
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  const [isAiMatchModalOpen, setIsAiMatchModalOpen] = useState(false);
   const [candidateCvs, setCandidateCvs] = useState([]);
   const [isLoadingCvs, setIsLoadingCvs] = useState(false);
   const [cvLoadError, setCvLoadError] = useState('');
@@ -887,6 +889,21 @@ export default function JobDetailPage() {
                   >
                     <span className="material-symbols-outlined text-[20px] text-[#97f5cc]">bolt</span>
                     <span>Ứng tuyển ngay</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasAuthCookie()) {
+                        showToast('Vui lòng đăng nhập để dùng AI đánh giá độ phù hợp CV.');
+                        return;
+                      }
+                      setIsAiMatchModalOpen(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl border border-[#005c55]/30 bg-teal-50 hover:bg-teal-100 text-[#005c55] font-bold text-sm transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+                    <span>Kiểm tra độ phù hợp CV</span>
                   </button>
 
                   <button
@@ -1856,6 +1873,12 @@ export default function JobDetailPage() {
           </div>
         </div>
       )}
+
+      <CandidateAiMatchModal
+        isOpen={isAiMatchModalOpen}
+        onClose={() => setIsAiMatchModalOpen(false)}
+        job={job}
+      />
     </div>
   );
 }

@@ -6,7 +6,11 @@ import featurePackageApi from '../../../infrastructure/api/featurePackageApi';
 import { useDialog } from '../../../application/context/DialogContext';
 import EditJobModal from '../../components/recruiter/EditJobModal';
 import PromoteJobModal from './components/PromoteJobModal';
-import { getFeaturedRemainingInfo } from '../../../infrastructure/utils/featuredUtils';
+import {
+  getFeaturedRemainingInfo,
+  formatDateTimeWithSeconds,
+  formatCountdownWithSeconds,
+} from '../../../infrastructure/utils/featuredUtils';
 import ApplicantTable from '../../components/recruiter/ApplicantTable';
 import CvDetailModal from '../../components/recruiter/CvDetailModal';
 import RichTextViewer from '../../components/editor/RichTextViewer';
@@ -38,6 +42,14 @@ export default function JobDetailManagementPage() {
   // State Loading & Error
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // State Bộ lọc Ứng viên
   const [statusFilter, setStatusFilter] = useState('all');
@@ -455,23 +467,36 @@ export default function JobDetailManagementPage() {
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {(promotedInfo || Boolean(job.isFeatured ?? job.is_featured)) && (() => {
-                    const { remainingText, untilTitle } = getFeaturedRemainingInfo(
+                    const { remainingText, untilText, untilTitle } = getFeaturedRemainingInfo(
                       job.featuredUntil ?? job.featured_until,
-                      promotedInfo?.plan?.durationDays
+                      promotedInfo?.plan?.durationDays,
+                      nowMs
                     );
                     return (
                       <span
                         title={untilTitle}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-sm"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-sm tabular-nums"
                       >
                         <span className="material-symbols-outlined text-[15px]">bolt</span>
                         <span>
                           {promotedInfo?.plan?.name || 'Đang Nổi Bật'}
+                          {untilText ? ` • Hết hạn ${untilText}` : ''}
                           {remainingText ? ` (${remainingText})` : ''}
                         </span>
                       </span>
                     );
                   })()}
+                  {String(job.postingType || '').toUpperCase() === 'PAID' && job.paidUntil && (
+                    <span
+                      title={`Hết hạn hiển thị bài đăng: ${formatDateTimeWithSeconds(job.paidUntil)}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold tabular-nums"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">timer</span>
+                      <span>
+                        Hạn bài đăng: {formatDateTimeWithSeconds(job.paidUntil)} ({formatCountdownWithSeconds(job.paidUntil, nowMs)})
+                      </span>
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#9cf2e8] text-[#00201d] text-xs font-bold">
                     <span className="material-symbols-outlined text-[15px]">verified</span>
                     {job.status === 'open' ? 'Đang mở tuyển' : 'Tạm dừng'}

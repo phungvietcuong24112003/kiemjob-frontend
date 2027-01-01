@@ -12,6 +12,7 @@ import { hasAuthCookie } from '../../../infrastructure/utils/cookieUtils';
 import { getCompanyTierStyle, getFeaturedCardBorderClass } from '../../../infrastructure/utils/companyTierUtils';
 import SearchSuggestionDropdown from '../../components/common/SearchSuggestionDropdown';
 import { saveLocalSearchKeyword } from '../../../infrastructure/utils/searchHistoryUtils';
+import CandidateAiMatchModal from '../../components/candidate/CandidateAiMatchModal';
 
 
 // Chuẩn hóa mức lương về đơn vị triệu VND
@@ -216,6 +217,7 @@ export default function JobListPage() {
   // Apply Modal state
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [applyingJob, setApplyingJob] = useState(null);
+  const [aiMatchJob, setAiMatchJob] = useState(null);
   const [candidateCvs, setCandidateCvs] = useState([]);
   const [selectedCvId, setSelectedCvId] = useState('');
   const [coverLetter, setCoverLetter] = useState('');
@@ -1430,6 +1432,23 @@ export default function JobListPage() {
 
                             <button
                               type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!hasAuthCookie()) {
+                                  showToast('Vui lòng đăng nhập để dùng AI đánh giá độ phù hợp CV');
+                                  return;
+                                }
+                                setAiMatchJob(job);
+                              }}
+                              className="px-2.5 py-2 rounded-lg border border-[#005c55]/25 bg-teal-50/70 hover:bg-teal-100 text-[#005c55] font-label-md text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Dùng AI kiểm tra độ phù hợp CV với công việc này"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
+                              <span className="hidden sm:inline">AI Match</span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={(e) => handleOpenApplyModal(e, job)}
                               className={`px-space-lg py-2 rounded-lg font-label-lg text-label-lg font-bold flex items-center gap-1 transition-all shadow-sm cursor-pointer active:scale-95 ${
                                 job.is_featured
@@ -1610,6 +1629,12 @@ export default function JobListPage() {
           </div>
         </div>
       )}
+
+      <CandidateAiMatchModal
+        isOpen={Boolean(aiMatchJob)}
+        onClose={() => setAiMatchJob(null)}
+        job={aiMatchJob}
+      />
 
     </main>
   );

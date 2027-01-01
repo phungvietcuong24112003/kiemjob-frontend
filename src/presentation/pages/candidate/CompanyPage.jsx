@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getApprovedCompanies, getCompanyAddresses } from '../../../infrastructure/api/companyApi';
 import CompanyTierBadge from '../../components/common/CompanyTierBadge';
+import { getCompanyTypeLabel } from '../../../infrastructure/utils/companyTierUtils';
 
 export default function CompanyPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -178,7 +179,7 @@ export default function CompanyPage() {
                 <option value="all">Tất cả ngành nghề</option>
                 {industries.map((ind) => (
                   <option key={ind} value={ind}>
-                    {ind} ({industryCounts[ind] || 0})
+                    {getCompanyTypeLabel(ind)} ({industryCounts[ind] || 0})
                   </option>
                 ))}
               </select>
@@ -195,7 +196,7 @@ export default function CompanyPage() {
             <span>{filteredCompanies.length} Doanh nghiệp tiêu biểu</span>
             {selectedIndustry !== 'all' && (
               <span className="text-xs font-medium text-[#005c55] bg-[#e6f7f5] px-2.5 py-0.5 rounded-full">
-                Ngành: {selectedIndustry}
+                Loại hình: {getCompanyTypeLabel(selectedIndustry)}
               </span>
             )}
           </h2>
@@ -295,7 +296,7 @@ export default function CompanyPage() {
                         title="Lọc các công ty cùng ngành"
                       >
                         <span className="material-symbols-outlined text-[13px]">category</span>
-                        <span>{comp.industry}</span>
+                        <span>{getCompanyTypeLabel(comp.industry)}</span>
                       </button>
                     )}
 

@@ -64,6 +64,13 @@ export const TIER_CONFIG = {
   },
 };
 
+export const getCompanyTypeLabel = (companyType = '') => {
+  const normalized = String(companyType || '').trim().toLowerCase();
+  if (normalized === 'small') return 'Doanh nghiệp nhỏ';
+  if (normalized === 'big') return 'Doanh nghiệp lớn';
+  return companyType || '';
+};
+
 export const getTierConfig = (tier = 'bronze') => {
   const normalized = (tier || '').toLowerCase().trim();
   return TIER_CONFIG[normalized] || TIER_CONFIG.bronze;
